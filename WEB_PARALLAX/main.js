@@ -44,6 +44,7 @@ const shared = {
   uPhase: { value: 0 }, uCam: { value: new THREE.Vector2() }, uPx: { value: 1 }, uTime: { value: 0 },
   uDay: { value: 0 }, uNight: { value: 0 }, uGust: { value: 0 }, uFull: { value: 0 },
   uMoon: { value: new THREE.Vector4(1500, 200, Math.PI, 0) },   // x, y, phase angle, tilt
+  uFlash: { value: 0 }, uFly: { value: -1 },                    // release flash, seconds since release
   uShadow: { value: new THREE.Vector2() },                      // hoof shadows for raise / aim
 };
 
@@ -94,6 +95,8 @@ const VERTEX = {
       o += vec2(-d.y, d.x) * r + uAim * vec2(-150. * uKick, 3. * sin(uTime * 2.2));
       gl_Position = place(p + o, .128);
     }`,
+  flat: `varying vec2 vUv; void main() { vUv = uv; gl_Position = place(toPicture(uv), .1); }`,
+  screen: `varying vec2 vUv; void main() { vUv = uv; gl_Position = place(toPicture(uv), PIVOT); }`,
   arrow: `varying vec2 vUv; varying float vFly; uniform float uFly;
     void main() { vUv = uv; vFly = min(uFly * 6., 1.); float x = uFly * 4300.; gl_Position = place(toPicture(uv) + vec2(x, x * .093 + uFly * uFly * 160.), .128); }`,
 };
@@ -106,6 +109,12 @@ const FRAG_COMMON = /* glsl */`
   float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float noise(vec2 p, float per) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec2 a = vec2(mod(i.x, per), i.y), b = vec2(mod(i.x + 1., per), i.y);
     return mix(mix(hash(a), hash(b), f.x), mix(hash(a + vec2(0., 1.)), hash(b + vec2(0., 1.)), f.x), f.y); }
+  float crater(vec2 q, float f, float seed) {                      // bowls with raised rims
+    vec2 g = q * f, id = floor(g); float h = 0.;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 c = id + vec2(float(x), float(y)); float k = hash(c + seed); if (k < .42) continue;
+      float d = length(g - c - .2 - .6 * vec2(hash(c + seed + 9.1), hash(c + seed + 4.7))) / mix(.16, .46, (k - .42) / .58); h += -.75 * (1. - smoothstep(.25, .95, d)) + .5 * exp(-pow((d - 1.) * 5., 2.)); }
+    return h / f; }
+  float relief(vec2 q) { return crater(q, 2.3, 3.) * .8 + crater(q, 5.1, 17.) * .8 + crater(q, 11., 31.) * .7 + (noise(q * 14. + 40., 512.) - .5) * .025; }
   float sunGlow(vec2 p) { vec2 d = (p - vec2(2500., 500.)) / vec2(1050., 330.); return exp(-dot(d, d)); }
   // golden-hour picture -> noon or moonlight
   vec3 grade(vec3 c) {
@@ -128,13 +137,21 @@ const FRAGMENT = {
       // stars
       vec2 g = q / 15., id = floor(g), f = fract(g) - .5; float h = hash(id + 3.), star = step(.955, h) * smoothstep(.20, .0, length(f - (vec2(hash(id + 7.), hash(id + 11.)) - .5) * .5));
       night += star * (.35 + .65 * hash(id)) * (.7 + .3 * sin(uPhase * (4. + floor(h * 400.) - 380.) + h * 900.)) * (1. - smoothstep(.36, .56, L)) * (1. - smoothstep(420., 640., q.y)) * vec3(.80, .88, 1.) * (1. - .45 * uFull);
-      // moon: a lit sphere, phase from the Hijri day
-      vec2 m = (q - uMoon.xy) / 62.; float r = length(m), cover = 1. - .5 * smoothstep(.45, .75, L), a = uMoon.z;
-      float body = smoothstep(1., .965, r), z = sqrt(max(0., 1. - r * r)); vec3 dir = vec3(sin(a) * cos(uMoon.w), sin(a) * sin(uMoon.w), -cos(a));
-      float lit = smoothstep(-.03, .22, dot(vec3(m, z), dir)), sea = r < 1. ? noise(m * 1.7 + 4., 64.) * .6 + noise(m * 3.9 + 9., 64.) * .4 : 0.;
-      vec3 face = mix(vec3(.66, .66, .67), vec3(1., .975, .90), smoothstep(.30, .62, sea)) * (.82 + .18 * z);
-      vec3 dark = vec3(.050, .068, .125) + face * .018; night = mix(night, mix(dark, face * 1.3 * mix(cover, 1., .5), lit), body);
-      night += (vec3(.60, .72, 1.) * .34 * exp(-max(r - 1., 0.) * 1.5) + vec3(.35, .47, .80) * .16 * exp(-max(r - 1., 0.) * .28)) * (.12 + .88 * uFull) * (.6 + L) * (1. - body * lit) * mix(1., .55, body);
+      // moon: a cratered globe lit from the side the Hijri day asks for
+      vec2 m = (q - uMoon.xy) / 128.; float r = length(m), a = uMoon.z; vec3 dir = normalize(vec3(sin(a) * cos(uMoon.w), sin(a) * sin(uMoon.w), -cos(a)));
+      float body = smoothstep(1.008, .992, r), shade = 0.;
+      if (r < 1.02) {
+        float z = sqrt(max(.0004, 1. - r * r)); vec3 n = vec3(m, z); vec2 g2 = m * (1.55 - .55 * z);                 // relief crowds together near the limb
+        float e = .012, h0 = relief(g2), hx = relief(g2 + vec2(e, 0.)), hy = relief(g2 + vec2(0., e));
+        vec3 nn = normalize(n - vec3(hx - h0, hy - h0, 0.) / e * .30 * smoothstep(0., .35, z)); float d = dot(nn, dir), globe = dot(n, dir);
+        float lit = smoothstep(-.04, .10, globe) * (.16 + .84 * smoothstep(-.05, .95, d)); shade = smoothstep(-.02, .25, globe);
+        float sea = smoothstep(.44, .60, noise(g2 * 1.6 + 5.3, 64.) * .65 + noise(g2 * 3.7 + 2.1, 64.) * .35);
+        vec3 face = mix(vec3(.60, .66, .80), vec3(1., .97, .88), sea) * (.80 + .45 * (h0 + .3)) * (.62 + .38 * pow(z, .5));
+        vec3 ball = vec3(.030, .046, .100) * (.5 + .9 * z) + face * vec3(.030, .040, .070) * z + face * lit * 1.32;
+        ball += vec3(.35, .55, 1.) * pow(1. - z, 4.) * .35 * smoothstep(-.3, .5, globe); night = mix(night, ball, body);
+      }
+      float out1 = max(r - 1., 0.); vec2 side = r > 0. ? m / r : m; float toward = .55 + .45 * dot(side, normalize(dir.xy + 1e-4)) * (1. - uFull) + .45 * uFull;
+      night += (1. - body) * (vec3(.62, .76, 1.) * .42 * exp(-out1 * 5.) * toward + vec3(.30, .44, .85) * .26 * exp(-out1 * 1.1)) * (.25 + .75 * uFull) * (.7 + L);
       gl_FragColor = vec4(mix(mix(c, noon, uDay), night, uNight), 1.); }`,
   far: `varying vec2 vUv; uniform sampler2D uMap, uLights;
     void main() {
@@ -159,6 +176,33 @@ const FRAGMENT = {
         c.rgb = mix(c.rgb, vec3(.80, .63, .44), e * (1. - e) * 1.1); c.a *= e;
       }
       c.rgb = grade(c.rgb) * (1. + .85 * uNight * (1. - smoothstep(.25, .65, luma(c.rgb)))); gl_FragColor = vec4(c.rgb * c.a, c.a); }`,
+  // painted slash (water or fire) swept around the rider; black paper becomes transparent
+  slash: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow, uSweep, uSpin; uniform vec4 uRect;
+    void main() { vec2 p = toPictureF(vUv), d = (p - uRect.xy) / uRect.zw; float c = cos(uSpin), s = sin(uSpin); vec2 q = mat2(c, s, -s, c) * d;
+      if (max(abs(q.x), abs(q.y)) > .5) discard;
+      q += .010 * vec2(sin(uTime * 3. + q.y * 22.), cos(uTime * 2.6 + q.x * 19.)); vec3 k = texture2D(uMap, vec2(q.x + .5, .5 - q.y)).rgb; float a = max(k.r, max(k.g, k.b)); a = smoothstep(.10, .42, a);
+      float turn = fract(atan(-q.y, -q.x) / 6.2832 + .5 + .16), wipe = smoothstep(turn - .10, turn, uSweep * 1.15) * (1. - smoothstep(turn - .05, turn + .25, (uSweep - 1.) * 1.3));
+      float tear = smoothstep(.0, .25, uShow * 1.3 - noise(p / 38., 512.) * .8); a *= wipe * tear * smoothstep(.5, .44, max(abs(q.x), abs(q.y)));
+      gl_FragColor = vec4(k * a * 1.12, a * .92); }`,
+  // flames that rise from the outline of the pose, in flat cel colours
+  aura: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow, uCold;
+    void main() { vec2 p = toPictureF(vUv); if (p.x < 60. || p.x > 1560.) discard; float t = uTime, f = 0.;
+      float w = noise(vec2(p.x / 46., p.y / 90. + t * 3.4), 512.), v = noise(vec2(p.x / 19. + 7., p.y / 40. + t * 5.2), 512.), n = w * .65 + v * .35;
+      for (int i = 0; i < 9; i++) { float k = float(i) / 8.; vec2 q = vUv + vec2((n - .5) * .055 * k + .020 * k, -k * .155); f = max(f, textureLod(uMap, q, 2.5).a * (1. - k * .92)); }
+      f = f * 1.25 - n * .62 - .10; float a = smoothstep(.0, .03, f) * uShow; if (a < .01) discard;
+      vec3 hot = f < .12 ? vec3(.78, .10, .05) : f < .26 ? vec3(.98, .38, .07) : f < .42 ? vec3(1., .72, .20) : vec3(1., .95, .70), cold = f < .12 ? vec3(.05, .16, .52) : f < .26 ? vec3(.10, .42, .88) : f < .42 ? vec3(.38, .78, 1.) : vec3(.90, .98, 1.);
+      a *= f < .12 ? .72 : .90; gl_FragColor = vec4(mix(hot, cold, uCold) * a, a); }`,
+  // burning wake of the arrow
+  wake: `varying vec2 vUv; uniform float uFly;
+    void main() { if (uFly < 0.) discard; vec2 p = toPictureF(vUv); float head = 1290. + uFly * 4300., x = p.x - 1290., y = p.y - (365. + x * .093 + pow(max(x, 0.) / 4300., 2.) * 160.);
+      float u = (head - p.x) / 1500.; if (u < -.02 || x < -40.) discard; float n = noise(vec2(p.x / 90. + uFly * 26., p.y / 26.), 512.), n2 = noise(vec2(p.x / 34. + uFly * 50., p.y / 12. + 4.), 512.);
+      float wide = mix(10., 95., pow(clamp(u, 0., 1.), .6)), spiral = sin(p.x / 62. - uFly * 34.) * wide * .55, d = min(abs(y) / wide, abs(y - spiral) / (wide * .38)), f = 1.15 - d - n * .7 - n2 * .35 - uFly * .55 - clamp(u, 0., 1.) * .25;
+      float a = smoothstep(0., .05, f) * smoothstep(-.02, .0, u); if (a < .01) discard; vec3 c = f < .16 ? vec3(.06, .22, .66) : f < .34 ? vec3(.14, .52, .95) : f < .55 ? vec3(.52, .86, 1.) : vec3(1.); gl_FragColor = vec4(c * a, a); }`,
+  // speed lines and the white frame at the moment of release
+  impact: `varying vec2 vUv; uniform float uFlash, uLines; uniform vec2 uFocus;
+    void main() { if (uFlash + uLines < .01) discard; vec2 p = toPictureF(vUv), d = p - uFocus; float r = length(d) / 1500., k = atan(d.y, d.x) / 6.2832 + .5, seed = floor(uTime * 18.);
+      float a = 0.; for (int i = 0; i < 2; i++) { float m = i == 0 ? 90. : 210., id = floor(k * m), h = hash(vec2(id, seed + float(i) * 31.)), w = abs(fract(k * m) - .5); a = max(a, step(.62, h) * smoothstep(.5 * h, .1, w) * smoothstep(.42 + .4 * h, .95 + .3 * h, r)); }
+      a *= uLines; float white = uFlash * uFlash; gl_FragColor = vec4(vec3(1.) * max(a * .8, white), max(a * .8, white)); }`,
   arrow: `varying vec2 vUv; varying float vFly; uniform sampler2D uMap; uniform float uShow;
     void main() { vec4 s = vec4(0.); for (int i = 0; i < 12; i++) { vec4 c = texture2D(uMap, vUv + vFly * float(i) * vec2(.0022, -.0022 * .093 * SIZE.x / SIZE.y)); s += vec4(c.rgb * c.a, c.a); }
       s /= mix(12., 5., vFly); vec3 c = grade(s.rgb / max(s.a, .001)); float a = min(s.a, 1.) * smoothstep(.75, 1., uShow); gl_FragColor = vec4(c * a, a); }`,
@@ -203,7 +247,7 @@ function dust() {
         gl_Position = place(p, mix(.06, .22, near)); gl_PointSize = max(1., mix(2.2, 9., near * near) * uPx);
         vA = (1. + uGust) * mix(.5, .16, near) * smoothstep(0., .08, x) * smoothstep(1., .92, x) * (.65 + .35 * sin(uPhase * 5. + ph)); vWarm = aRnd.z;
       }`,
-    fragmentShader: FRAG_COMMON + `varying float vA, vWarm; void main() { float a = vA * smoothstep(.5, .08, length(gl_PointCoord - .5)) * (1. - .35 * uNight); gl_FragColor = vec4(grade(mix(vec3(.93, .78, .58), vec3(1., .87, .66), vWarm)) * a, a * .8); }`,
+    fragmentShader: FRAG_COMMON + `varying float vA, vWarm; void main() { float a = vA * smoothstep(.5, .08, length(gl_PointCoord - .5)) * (1. - .35 * uNight); vec3 c = grade(mix(vec3(.93, .78, .58), vec3(1., .87, .66), vWarm)); float ember = step(.55, vWarm) * (.35 + .65 * uNight); c = mix(c, vec3(1.25, .52, .14), ember); a *= 1. + ember; gl_FragColor = vec4(c * a, a * mix(.8, .25, ember)); }`,
   }));
   points.name = 'dust'; points.renderOrder = 4; points.frustumCulled = false;
   world.add(points);
@@ -254,7 +298,7 @@ function setPose(name) {
   act.now = name; act.t = 0; act.fired = false; act.shake = 1; burst.value = 0; burstPower.value = name === 'idle' ? .75 : 1.15;
   if (name !== 'idle') { poses[name].kick = 1; poses[name].time = 0; act.next = name === 'raise' ? 'aim' : 'raise'; story.pin(name); }
 }
-function fire() { if (!act.fired) { act.fired = true; act.t = 0; act.shake = .7; } }
+function fire() { if (!act.fired) { act.fired = true; act.t = 0; act.shake = 1.3; act.flash = 1; } }
 function click(x, y) {
   if (poses.aim && onRider(x, y)) {
     if (act.now === 'aim') { if (act.t > .8) fire(); } else setPose(act.now === 'idle' ? act.next : 'aim');
@@ -270,15 +314,27 @@ function updatePoses(dt) {
     p.show = THREE.MathUtils.clamp(p.show + (act.now === name ? dt : -dt) / .7, 0, 1); p.mesh.visible = p.show > 0; p.mesh.material.uniforms.uShow.value = p.show;
     if (p.kick !== undefined) { p.kick *= Math.exp(-3.6 * dt); p.mesh.material.uniforms.uKick.value = p.kick; }
   }
+  act.flash = Math.max(0, (act.flash || 0) - dt * 5.5); shared.uFlash.value = act.flash; shared.uFly.value = act.now === 'aim' && act.fired ? act.t : -1;
+  if (fx) {
+    const { raise, aim } = poses, on = (m, k, extra) => { m.visible = k > .001; const u = m.material.uniforms; u.uShow.value = k; for (const n in extra) u[n].value = extra[n]; };
+    const rt = act.now === 'raise' ? act.t : 9, at = act.now === 'aim' ? act.t + (act.fired ? 9 : 0) : 9;
+    on(fx.auraHot, raise.show); on(fx.auraCold, aim.show * .95);
+    const ease = (t) => 1 - Math.exp(-t * 3.4);
+    on(fx.fire, raise.show, { uSweep: rt < 9 ? ease(rt) : 1, uSpin: .12 * Math.sin(shared.uTime.value * .7) - .5 * Math.exp(-rt * 2) });
+    on(fx.water, aim.show, { uSweep: act.fired ? 1 + Math.min(1, act.t * 1.6) : ease(Math.min(at, 9)), uSpin: -.10 * Math.sin(shared.uTime.value * .8) + .5 * Math.exp(-at * 2) });
+    fx.wake.visible = shared.uFly.value >= 0; const lines = Math.max(act.now !== 'idle' ? Math.exp(-act.t * 2.2) : 0, act.now === 'aim' ? .35 : 0);
+    fx.impact.visible = act.flash + lines > .01; fx.impact.material.uniforms.uLines.value = lines; fx.impact.material.uniforms.uFocus.value.set(act.now === 'aim' ? 1000 : 760, act.now === 'aim' ? 420 : 560);
+  }
   if (poses.aim) {
     const a = poses.aim.arrow; a.material.uniforms.uShow.value = poses.aim.show; if (act.now === 'aim') a.material.uniforms.uFly.value = act.fired ? act.t : 0;
     a.visible = poses.aim.show > 0 && a.material.uniforms.uFly.value < .6; shared.uShadow.value.set(poses.raise.show, poses.aim.show);
   }
 }
+let fx = null;
 async function loadPoses(idle) {
-  const names = ['pose_raise', 'mask_raise', 'pose_aim', 'mask_aim', 'arrow'];
-  const [raise, mRaise, aim, mAim, arrow] = await Promise.all(names.map((n) => texture(`${n}.png`, n.startsWith('mask'))));
-  if (life.signal.aborted) { [raise, mRaise, aim, mAim, arrow].forEach((t) => t.dispose()); return; }
+  const names = ['pose_raise', 'mask_raise', 'pose_aim', 'mask_aim', 'arrow', 'fx_fire', 'fx_water'];
+  const [raise, mRaise, aim, mAim, arrow, fireMap, waterMap] = await Promise.all(names.map((n) => texture(`${n}.png`, n.startsWith('mask'))));
+  if (life.signal.aborted) { [raise, mRaise, aim, mAim, arrow, fireMap, waterMap].forEach((t) => t.dispose()); return; }
   const make = (name, map, mask, aimed, x, y) => {
     const mesh = layer(name, 3, [160, 90], 'pose', 'hero', { uMap: map, uMask: mask, uPivot: new THREE.Vector2(x, y), uAim: aimed, uKick: 0, uShow: 0 });
     mesh.visible = false; renderer.initTexture(map); renderer.initTexture(mask);      // upload now, no stutter on the first click
@@ -287,6 +343,11 @@ async function loadPoses(idle) {
   poses.raise = make('raise', raise, mRaise, 0, 650, 1315);
   const a = make('aim', aim, mAim, 1, 790, 1320);
   a.arrow = layer('arrow', 4, [1, 1], 'arrow', 'arrow', { uMap: arrow, uFly: 0, uShow: 0 }); a.arrow.visible = false; renderer.initTexture(arrow);
+  const slash = (name, map, rect) => layer(name, 2.6, [1, 1], 'flat', 'slash', { uMap: map, uShow: 0, uSweep: 0, uSpin: 0, uRect: new THREE.Vector4(...rect) });
+  const aura = (name, map, cold) => layer(name, 2.8, [1, 1], 'flat', 'aura', { uMap: map, uShow: 0, uCold: cold });
+  fx = { fire: slash('fire', fireMap, [720, 700, 1560, 1400]), water: slash('water', waterMap, [800, 700, 1640, 1400]), auraHot: aura('auraHot', raise, 0), auraCold: aura('auraCold', aim, 1),
+    wake: layer('wake', 5, [1, 1], 'flat', 'wake', {}), impact: layer('impact', 8, [1, 1], 'screen', 'impact', { uLines: 0, uFocus: new THREE.Vector2(900, 500) }) };
+  for (const m of Object.values(fx)) m.visible = false; renderer.initTexture(fireMap); renderer.initTexture(waterMap);
   poses.aim = a; poses.idle.hit = hitMap(idle.image); renderer.compile(scene, camera);
 }
 
@@ -306,7 +367,7 @@ const story = (() => {
   return {
     pin: (pose) => show(pose === 'aim' ? 2 : 4, 12),
     update(dt) {
-      left -= dt; if (left <= 0) show((i + 1) % facts.length, 10);
+      left -= dt; if (left <= 0) show((i + 1) % facts.length, 12);
       if (swap > 0 && (swap -= dt) <= 0) { i = wanted; const b = document.createElement('b'); b.textContent = facts[i][0]; el.replaceChildren(b, facts[i][1]); el.classList.remove('off'); }
     },
   };
@@ -319,7 +380,7 @@ function updateSky(dt) {
   if (sky.wait <= 0) {
     sky.wait = 1; const now = new Date(); if (sky.hour !== null) now.setHours(Math.floor(sky.hour), Math.round(sky.hour % 1 * 60), 0);
     const h = now.getHours() + now.getMinutes() / 60, date = hijri(now, CFG.sunset, CFG.hijriOffset), l = light(h, CFG.sunrise, CFG.sunset), day = Number(Q.get('hijri')) || date.day, a = moonAngle(day), k = l.moonPath;
-    sky.target = { ...l, full: (1 - Math.cos(a)) / 2 }; shared.uMoon.value.set(1545 - 300 * k, 165 + 90 * (2 * k - 1) ** 2, a, a < Math.PI ? .6 : -.6);
+    sky.target = { ...l, full: (1 - Math.cos(a)) / 2 }; shared.uMoon.value.set(1660 - 170 * k, 190 + 40 * (2 * k - 1) ** 2, a, a < Math.PI ? .45 : -.45);
     const t = `${String(now.getHours()).padStart(2, '0')}.${String(now.getMinutes()).padStart(2, '0')}`; if (clockTime.textContent !== t) clockTime.textContent = t;
     const d = `${date.text} · ${gregorian.format(now)}`; if (clockDate.textContent !== d) clockDate.textContent = d;
   }
@@ -404,6 +465,7 @@ try {
   if (Q.get('record') !== '1') {
     on(canvas, 'click', (e) => click(e.clientX, e.clientY));
     on(canvas, 'pointermove', (e) => { canvas.style.cursor = poses.aim && onRider(e.clientX, e.clientY) ? 'pointer' : ''; }, { passive: true });
+    on(document.querySelector('#story header'), 'click', () => document.getElementById('story').classList.toggle('open'));
     on(window, 'keydown', (e) => {
       if (e.key.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
       const hours = [sky.preview < 0 && sky.target.night > .5 ? 12 : 20.5, 5.7, 12, 17.7, null]; sky.preview = (sky.preview + 1) % hours.length; sky.hour = hours[sky.preview]; sky.wait = 0;
