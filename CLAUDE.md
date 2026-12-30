@@ -32,7 +32,9 @@ Belum diukur di GPU Intel. Keadaan diam seharusnya setara versi realistis (9,5 /
 ## Yang belum dikerjakan (opsional)
 
 - Penajaman wajah dengan `anime_refine.py face`. Butuh GPU NVIDIA 6 GB dan unduhan sekitar 13 GB (`anime_download.py`). Hasilnya `ANIME_SOURCE/*_face.npz`, otomatis dipakai oleh `heroes`. Jalankan satu proses GPU saja.
-- GitHub Pages belum diaktifkan. `index.html` di root sudah mengarahkan ke `WEB_PARALLAX/`.
+- Memasang sebagai wallpaper desktop (KDE Plasma) lewat plugin yang bisa menampilkan halaman web.
+
+GitHub Pages aktif dari branch `main`: https://mahezutora.github.io/saad-bin-abi-waqqash-anime-live-wallpaper/
 
 ## Aturan
 

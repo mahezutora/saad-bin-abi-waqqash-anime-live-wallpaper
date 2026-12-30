@@ -8,6 +8,8 @@ Live wallpaper 2.5D bergaya anime yang berjalan di browser (Three.js). Versi rea
 - **Tombol T:** pratinjau siang, malam, fajar, dan senja.
 - Siang dan malam mengikuti jam komputer. Bentuk bulan mengikuti tanggal Hijriah.
 
+**Coba langsung:** <https://mahezutora.github.io/saad-bin-abi-waqqash-anime-live-wallpaper/>
+
 ## Menjalankan
 
 ```bash
