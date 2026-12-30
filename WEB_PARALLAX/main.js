@@ -316,7 +316,7 @@ function onRider(clientX, clientY) {
 function setPose(name) {
   if (!poses[name] || act.now === name) return;
   act.now = name; act.t = 0; act.fired = false; act.shake = 1; burst.value = 0; burstPower.value = name === 'idle' ? .75 : 1.15;
-  if (name !== 'idle') { poses[name].kick = 1; poses[name].time = 0; act.next = name === 'raise' ? 'aim' : 'raise'; story.pin(name); }
+  if (name !== 'idle') { poses[name].kick = 1; poses[name].time = 0; act.next = name === 'raise' ? 'aim' : 'raise'; act.flash = .85; story.pin(name); }
 }
 function fire() { if (!act.fired) { act.fired = true; act.t = 0; act.shake = 1.3; act.flash = 1; } }
 function click(x, y) {
@@ -330,9 +330,9 @@ function updatePoses(dt) {
   const g = Math.sin(Math.PI * Math.sqrt(act.gust)); shared.uGust.value = act.gust > 0 ? g * g : 0; gustShift.value = (gustShift.value + shared.uGust.value * dt * .35) % 50;
   if (act.now === 'raise' && act.t > CFG.raiseSeconds) setPose('idle');
   if (act.now === 'aim') { if (!act.fired && act.t > CFG.aimSeconds) fire(); else if (act.fired && act.t > 1.1) setPose('idle'); }
-  const covered = (poses[act.now]?.show ?? 1) > .6;                // the old pose waits until the new one hides it
+  const swap = act.now === 'idle' ? .45 : .2;                        // a quick cut under the flash; calmer on the way back
   for (const [name, p] of Object.entries(poses)) {
-    p.show = THREE.MathUtils.clamp(p.show + (act.now === name ? dt / .45 : covered ? -dt / .4 : 0), 0, 1); p.mesh.visible = p.show > 0; p.mesh.material.uniforms.uShow.value = p.show;
+    p.show = THREE.MathUtils.clamp(p.show + (act.now === name ? dt : -dt) / swap, 0, 1); p.mesh.visible = p.show > 0; p.mesh.material.uniforms.uShow.value = p.show;
     if (p.kick !== undefined) { p.kick *= Math.exp(-3.6 * dt); p.mesh.material.uniforms.uKick.value = p.kick; }
   }
   act.flash = Math.max(0, (act.flash || 0) - dt * 5.5); shared.uFlash.value = act.flash; shared.uFly.value = act.now === 'aim' && act.fired ? act.t : -1;
