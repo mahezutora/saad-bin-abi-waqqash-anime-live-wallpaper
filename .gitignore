@@ -1,0 +1,6 @@
+__pycache__/
+*.blend1
+*.webm
+*.mp4
+.claude/
+.env*

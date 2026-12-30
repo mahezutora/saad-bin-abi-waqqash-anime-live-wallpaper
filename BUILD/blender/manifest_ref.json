@@ -1,0 +1,455 @@
+{
+  "reference_folder": "REFFERENSI",
+  "file_count": 10,
+  "anchor_pose": "Gemini_Generated_Image.jpeg",
+  "face_texture_source": "Gemini_Generated_Image (9).jpeg",
+  "files": [
+    {
+      "file": "Gemini_Generated_Image (1).jpeg",
+      "resolution": [
+        2688,
+        1512
+      ],
+      "orientation": "landscape_16x9",
+      "pose": "walking, arrow nocked and bow low",
+      "details": "bay horse; spiked helmet under turban; lamellar; quiver; citadel, no large dome",
+      "palette": [
+        {
+          "hex": "#755f4c",
+          "share": 0.251
+        },
+        {
+          "hex": "#8e7b68",
+          "share": 0.217
+        },
+        {
+          "hex": "#b09a83",
+          "share": 0.169
+        },
+        {
+          "hex": "#534231",
+          "share": 0.134
+        },
+        {
+          "hex": "#221811",
+          "share": 0.121
+        },
+        {
+          "hex": "#d8c3a8",
+          "share": 0.109
+        }
+      ]
+    },
+    {
+      "file": "Gemini_Generated_Image (2).jpeg",
+      "resolution": [
+        2688,
+        1512
+      ],
+      "orientation": "landscape_16x9",
+      "pose": "close-up, full draw towards the right, horse facing left",
+      "details": "bay horse; lamellar; sword; hilltop citadel",
+      "palette": [
+        {
+          "hex": "#b19f8d",
+          "share": 0.218
+        },
+        {
+          "hex": "#927d6b",
+          "share": 0.212
+        },
+        {
+          "hex": "#775c47",
+          "share": 0.157
+        },
+        {
+          "hex": "#1d150e",
+          "share": 0.155
+        },
+        {
+          "hex": "#deccb1",
+          "share": 0.139
+        },
+        {
+          "hex": "#4b3728",
+          "share": 0.119
+        }
+      ]
+    },
+    {
+      "file": "Gemini_Generated_Image (3).jpeg",
+      "resolution": [
+        2688,
+        1512
+      ],
+      "orientation": "landscape_16x9",
+      "pose": "galloping, full draw",
+      "details": "dark brown horse; lamellar; quiver; minaret + dome",
+      "palette": [
+        {
+          "hex": "#977f68",
+          "share": 0.219
+        },
+        {
+          "hex": "#7a6451",
+          "share": 0.215
+        },
+        {
+          "hex": "#b79c7f",
+          "share": 0.176
+        },
+        {
+          "hex": "#59493d",
+          "share": 0.17
+        },
+        {
+          "hex": "#241b13",
+          "share": 0.121
+        },
+        {
+          "hex": "#e4cba8",
+          "share": 0.099
+        }
+      ]
+    },
+    {
+      "file": "Gemini_Generated_Image (4).jpeg",
+      "resolution": [
+        2688,
+        1512
+      ],
+      "orientation": "landscape_16x9",
+      "pose": "rearing, bow raised",
+      "details": "black horse; mail; sword; cooler palette, fires in the city",
+      "palette": [
+        {
+          "hex": "#575755",
+          "share": 0.254
+        },
+        {
+          "hex": "#73726f",
+          "share": 0.23
+        },
+        {
+          "hex": "#3f3b35",
+          "share": 0.16
+        },
+        {
+          "hex": "#989288",
+          "share": 0.149
+        },
+        {
+          "hex": "#171614",
+          "share": 0.13
+        },
+        {
+          "hex": "#d0bca1",
+          "share": 0.078
+        }
+      ]
+    },
+    {
+      "file": "Gemini_Generated_Image (5).jpeg",
+      "resolution": [
+        1728,
+        2304
+      ],
+      "orientation": "portrait_3x4",
+      "pose": "portrait 3/4 right",
+      "details": "helmet with nasal + mail aventail",
+      "palette": [
+        {
+          "hex": "#110e0b",
+          "share": 0.234
+        },
+        {
+          "hex": "#2c221c",
+          "share": 0.217
+        },
+        {
+          "hex": "#4f3c33",
+          "share": 0.2
+        },
+        {
+          "hex": "#775f51",
+          "share": 0.139
+        },
+        {
+          "hex": "#cfcfcf",
+          "share": 0.106
+        },
+        {
+          "hex": "#ba9b83",
+          "share": 0.103
+        }
+      ]
+    },
+    {
+      "file": "Gemini_Generated_Image (6).jpeg",
+      "resolution": [
+        1728,
+        2304
+      ],
+      "orientation": "portrait_3x4",
+      "pose": "portrait 3/4 right",
+      "details": "turban + scarf, lamellar",
+      "palette": [
+        {
+          "hex": "#14120e",
+          "share": 0.245
+        },
+        {
+          "hex": "#d3dae0",
+          "share": 0.24
+        },
+        {
+          "hex": "#342a23",
+          "share": 0.185
+        },
+        {
+          "hex": "#60483a",
+          "share": 0.144
+        },
+        {
+          "hex": "#8a6d5a",
+          "share": 0.114
+        },
+        {
+          "hex": "#cda788",
+          "share": 0.073
+        }
+      ]
+    },
+    {
+      "file": "Gemini_Generated_Image (7).jpeg",
+      "resolution": [
+        1728,
+        2304
+      ],
+      "orientation": "portrait_3x4",
+      "pose": "portrait 3/4 left",
+      "details": "turban + scarf, mail, crossed straps",
+      "palette": [
+        {
+          "hex": "#14120d",
+          "share": 0.233
+        },
+        {
+          "hex": "#332821",
+          "share": 0.224
+        },
+        {
+          "hex": "#57463b",
+          "share": 0.176
+        },
+        {
+          "hex": "#8e6e5c",
+          "share": 0.147
+        },
+        {
+          "hex": "#dde0e3",
+          "share": 0.112
+        },
+        {
+          "hex": "#d5af91",
+          "share": 0.109
+        }
+      ]
+    },
+    {
+      "file": "Gemini_Generated_Image (8).jpeg",
+      "resolution": [
+        1728,
+        2304
+      ],
+      "orientation": "portrait_3x4",
+      "pose": "portrait 3/4 right",
+      "details": "spiked helmet, aventail, quiver and bow on the back",
+      "palette": [
+        {
+          "hex": "#15120e",
+          "share": 0.204
+        },
+        {
+          "hex": "#342a23",
+          "share": 0.197
+        },
+        {
+          "hex": "#a38c74",
+          "share": 0.188
+        },
+        {
+          "hex": "#5a483f",
+          "share": 0.166
+        },
+        {
+          "hex": "#806e5f",
+          "share": 0.154
+        },
+        {
+          "hex": "#bda58c",
+          "share": 0.091
+        }
+      ]
+    },
+    {
+      "file": "Gemini_Generated_Image (9).jpeg",
+      "resolution": [
+        1728,
+        2304
+      ],
+      "orientation": "portrait_3x4",
+      "pose": "portrait, frontal (FACE TEXTURE)",
+      "details": "turban + scarf, mail",
+      "palette": [
+        {
+          "hex": "#0f0e0c",
+          "share": 0.227
+        },
+        {
+          "hex": "#2c241e",
+          "share": 0.196
+        },
+        {
+          "hex": "#cea480",
+          "share": 0.181
+        },
+        {
+          "hex": "#524035",
+          "share": 0.157
+        },
+        {
+          "hex": "#cfd4da",
+          "share": 0.129
+        },
+        {
+          "hex": "#816251",
+          "share": 0.108
+        }
+      ]
+    },
+    {
+      "file": "Gemini_Generated_Image.jpeg",
+      "resolution": [
+        2688,
+        1512
+      ],
+      "orientation": "landscape_16x9",
+      "pose": "standing, bow lowered across the lap (ANCHOR)",
+      "details": "black horse; black turban; mail + brown tunic; no quiver or sword",
+      "palette": [
+        {
+          "hex": "#948270",
+          "share": 0.219
+        },
+        {
+          "hex": "#776453",
+          "share": 0.214
+        },
+        {
+          "hex": "#b79e83",
+          "share": 0.192
+        },
+        {
+          "hex": "#584531",
+          "share": 0.141
+        },
+        {
+          "hex": "#1c1711",
+          "share": 0.137
+        },
+        {
+          "hex": "#eacea5",
+          "share": 0.097
+        }
+      ]
+    }
+  ],
+  "subject": "Bearded mounted archer, black turban, scarf and wind-blown cape, recurve bow, on a horse above a walled desert city",
+  "composition": {
+    "aspect": "16:9",
+    "hero": "left-centre, about 84% of frame height, facing right",
+    "horizon": "48% from the top",
+    "layers": {
+      "foreground": "rocky hilltop, shrubs, pebbles",
+      "hero": "rider and horse",
+      "midground": "walled adobe city, domes, palms, mist",
+      "background": "mesas and desert hills",
+      "sky": "heavy grey clouds with a warm break and sun rays on the right"
+    }
+  },
+  "light": {
+    "key": "low warm sun from the right",
+    "rim": "warm, from behind right",
+    "fill": "cool overcast from the left"
+  },
+  "mood": "calm, epic, dusty golden hour",
+  "decisions": [
+    "Standing pose used as the anchor: it suits an idle loop best",
+    "Black horse, mail and tunic, no sword or quiver, following the anchor; other outfits not mixed in"
+  ],
+  "ambiguous": [
+    "Horse colour differs: black (anchor, 4), dark brown (3), bay (1, 2)",
+    "Headgear differs: turban or spiked helmet",
+    "City layout differs in every image",
+    "The far side of rider and horse is never shown, so it is inferred",
+    "Sky behind the hero is hidden and was filled in"
+  ],
+  "animation_clips": {
+    "hero_idle": "breathing + horse head nod (morphs)",
+    "cape_sway": "cape and scarf (morphs)",
+    "tail_sway": "tail (morphs)",
+    "camera_drift": "CAM_rig translation"
+  },
+  "loop_seconds": 8.0,
+  "threejs": {
+    "toneMapping": "NoToneMapping",
+    "outputColorSpace": "SRGBColorSpace",
+    "ambient": "World light is not part of glTF: add HemisphereLight or an environment map",
+    "camera": "CAM_main_16x9"
+  },
+  "stats": {
+    "REF_EMPTIES": {
+      "objects": 1,
+      "meshes": 0,
+      "polygons": 0,
+      "triangles": 0,
+      "vertices": 0
+    },
+    "HERO_SUBJECT": {
+      "objects": 33,
+      "meshes": 32,
+      "polygons": 84137,
+      "triangles": 167124,
+      "vertices": 85886
+    },
+    "ENV_FOREGROUND": {
+      "objects": 5,
+      "meshes": 5,
+      "polygons": 43419,
+      "triangles": 55558,
+      "vertices": 46614
+    },
+    "ENV_MIDGROUND": {
+      "objects": 10,
+      "meshes": 10,
+      "polygons": 92690,
+      "triangles": 193353,
+      "vertices": 171813
+    },
+    "ENV_BACKGROUND": {
+      "objects": 5,
+      "meshes": 5,
+      "polygons": 2440,
+      "triangles": 4880,
+      "vertices": 2963
+    },
+    "LIGHTING_CAM": {
+      "objects": 6,
+      "meshes": 0,
+      "polygons": 0,
+      "triangles": 0,
+      "vertices": 0
+    }
+  }
+}
