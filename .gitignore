@@ -4,3 +4,4 @@ __pycache__/
 *.mp4
 .claude/
 .env*
+ANIME_SOURCE/*_clean.png

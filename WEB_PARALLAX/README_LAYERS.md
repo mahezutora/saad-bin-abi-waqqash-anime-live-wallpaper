@@ -1,7 +1,7 @@
-# Sa'ad bin Abi Waqqash: live wallpaper 2.5D (Three.js)
+# Sa'ad bin Abi Waqqash: anime live wallpaper 2.5D (Three.js)
 
-Sumber: `REFFERENSI/Gemini_Generated_Image.jpeg` (2688×1512, paling tajam di antara 5 gambar landscape).
-Semua file di `assets/` berukuran sama, **2688×1512**, dan posisinya sejajar. Jangan di-crop atau digeser.
+Sumber: lukisan di `../ANIME_SOURCE/`, dilukis ulang dari `REFFERENSI/Gemini_Generated_Image.jpeg`.
+Semua file di `assets/` berukuran sama, **2688×1512** (kecuali `fx_*.png`, 1024×1024), dan posisinya sejajar. Jangan di-crop atau digeser.
 
 ## Menjalankan
 
@@ -33,8 +33,9 @@ Buka <http://127.0.0.1:8080>. Hentikan dengan `Ctrl+C`.
 
 ## Interaksi
 
-- **Klik penunggang:** mengangkat busur di atas kuda yang berdiri. Klik berikutnya: membidik lalu melepas panah (klik lagi untuk menembak lebih cepat). Setelah itu kembali ke pose diam.
+- **Klik penunggang:** mengangkat busur di atas kuda yang berdiri, dengan sabetan dan aura api. Klik berikutnya: membidik dengan aura air lalu melepas panah (klik lagi untuk menembak lebih cepat). Setelah itu kembali ke pose diam.
 - **Klik tempat lain:** hembusan angin.
+- **Klik nama:** membuka atau menutup kisah singkat.
 - **Tombol T:** pratinjau siang, malam, fajar, senja, lalu kembali ke jam asli.
 
 ## Waktu dan bulan
@@ -58,16 +59,10 @@ Kekuatan parallax, durasi loop, jumlah debu, dan batas pixel ratio (1.5) diatur 
 | `mask_raise.png`, `mask_aim.png` | Bobot gerak pose | **R** jubah, **G** ekor, **B** kepala kuda |
 | `arrow.png` | Anak panah | Terpisah supaya bisa melesat |
 | `city_lights.png` | Lampu kota malam hari | **R** cahaya sekitar, **G** fase kedip, **B** inti lampu |
+| `fx_fire.png`, `fx_water.png` | Sabetan api dan air | Hitam menjadi transparan |
 | `mask_cape.png` | Bobot gerak | **R** jubah + selendang, **G** ekor, **B** kepala kuda |
 
-## Merapikan manual di Krita / GIMP (opsional)
-
-Semua layer sudah bisa dipakai. Bagian ini hanya perlu disentuh kalau `camX` / `camY` dinaikkan:
-
-1. `far_kufa.png`, x 480–1230, y 730–1060: rumah hasil inpainting di belakang kuda agak buram. Clone dari kota di sebelah kanan.
-2. `fg_rocks.png`, x 530–1230, y 1230–1420: tekstur tanah di belakang kaki kuda agak kemerahan. Clone dari tanah di sekitarnya.
-3. `hero_rider.png`, x 380–560, y 950–1170: ujung rambut ekor. Rapikan alpha dengan kuas lembut 1–2 px.
-4. `mask_cape.png`: cat kanal R lebih terang untuk kibaran lebih kuat. Biarkan hitam di bahu supaya jubah tidak terlepas.
+Bulan, aura, jejak panah, garis kecepatan, dan cahaya tepi tokoh dibuat oleh shader di `main.js`. Permukaan bulan dilukis sekali ke tekstur saat halaman dibuka.
 
 Aturan ekspor: PNG 8-bit sRGB, 2688×1512, non-premultiplied. Di GIMP aktifkan *Save color values from transparent pixels*.
 
@@ -86,15 +81,21 @@ Pasang ffmpeg di Windows dengan `winget install Gyan.FFmpeg`, di CachyOS dengan 
 
 ## Membuat ulang layer
 
-Hanya perlu kalau gambar sumber diganti. Koordinat di `tools/prepare_layers.py` khusus untuk gambar ini. Model AI (sekitar 500 MB) diunduh saat pertama dipakai, dan pemrosesan berjalan lokal.
+Hanya perlu kalau lukisan di `ANIME_SOURCE/` diganti. Dari folder utama repo:
 
-```powershell
-foreach ($s in 'matte_full','matte_crop','depth','masks','lama','web','matte_aim','matte_raise','poses') { uv run tools/prepare_layers.py $s }
+```bash
+uv run WEB_PARALLAX/tools/anime_layers.py ANIME_SOURCE retouch   # membersihkan latar -> far_clean.png, ground_clean.png
+# perbesar keduanya 4x dengan Real-ESRGAN (model realesrgan-x4plus-anime), kecilkan ke 2688x1512,
+# lalu simpan sebagai ANIME_SOURCE/far.png dan ANIME_SOURCE/ground.png
+uv run WEB_PARALLAX/tools/anime_layers.py ANIME_SOURCE heroes
+uv run WEB_PARALLAX/tools/anime_layers.py ANIME_SOURCE scenery
 ```
+
+Garis gunung (`RIDGE`), tepi bukit (`HILL`), ekor (`TAIL`), dan panah di `anime_layers.py` khusus untuk lukisan ini. Mask gerak dan depth map berasal dari gambar asli (`tools/prepare_layers.py`).
 
 ## Sumber pihak ketiga
 
 - Three.js r170 (MIT)
-- Font Reem Kufi, Cinzel, dan Cormorant Garamond (SIL Open Font License 1.1)
+- Font Rakkas, Reggae One, dan Zen Antique (SIL Open Font License 1.1)
 
 Tahun lahir dan wafat adalah perkiraan. Sumber berbeda-beda soal tahun wafat, antara 54 dan 58 H.

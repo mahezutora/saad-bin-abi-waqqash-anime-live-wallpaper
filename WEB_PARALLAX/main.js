@@ -45,6 +45,7 @@ const shared = {
   uDay: { value: 0 }, uNight: { value: 0 }, uGust: { value: 0 }, uFull: { value: 0 },
   uMoon: { value: new THREE.Vector4(1500, 200, Math.PI, 0) },   // x, y, phase angle, tilt
   uFlash: { value: 0 }, uFly: { value: -1 },                    // release flash, seconds since release
+  uMoonMap: { value: null },
   uShadow: { value: new THREE.Vector2() },                      // hoof shadows for raise / aim
 };
 
@@ -98,7 +99,7 @@ const VERTEX = {
   flat: `varying vec2 vUv; void main() { vUv = uv; gl_Position = place(toPicture(uv), .1); }`,
   screen: `varying vec2 vUv; void main() { vUv = uv; gl_Position = place(toPicture(uv), PIVOT); }`,
   arrow: `varying vec2 vUv; varying float vFly; uniform float uFly;
-    void main() { vUv = uv; vFly = min(uFly * 6., 1.); float x = uFly * 4300.; gl_Position = place(toPicture(uv) + vec2(x, x * .093 + uFly * uFly * 160.), .128); }`,
+    void main() { vUv = uv; vFly = min(uFly * 6., 1.); float x = uFly * 4300.; gl_Position = place(toPicture(uv) + vec2(x, x * .068 + uFly * uFly * 160.), .128); }`,
 };
 
 const FRAG_COMMON = /* glsl */`
@@ -125,7 +126,11 @@ const FRAG_COMMON = /* glsl */`
     return mix(mix(c, noon, uDay), moonlit, uNight);
   }\n`;
 const FRAGMENT = {
-  sky: `varying vec2 vUv; uniform sampler2D uMap; uniform vec4 uMoon;
+  // moon surface, painted once into a texture: slope x, slope y, height, dark seas
+  moonBake: `varying vec2 vUv; void main() { vec2 q = (vUv - .5) * 3.2; float e = .014, h = relief(q);
+      float sea = smoothstep(.40, .62, noise(q * 1.5 + 5.3, 64.) * .62 + noise(q * 3.4 + 2.1, 64.) * .28 + noise(q * 9. + 8., 64.) * .10);
+      gl_FragColor = vec4((relief(q + vec2(e, 0.)) - h) / e, (relief(q + vec2(0., e)) - h) / e, h, sea); }`,
+  sky: `varying vec2 vUv; uniform sampler2D uMap, uMoonMap; uniform vec4 uMoon;
     void main() {
       vec2 q = toPictureF(vUv), p = q; float w = 1. - smoothstep(330., 610., p.y), s = p.x / 330. + p.y / 210.;
       p += w * vec2(15. * sin(uPhase + s), 6. * cos(uPhase * 2. + s * 1.3)); vec3 c = texture2D(uMap, vec2(p.x, SIZE.y - p.y) / SIZE).rgb;
@@ -142,12 +147,11 @@ const FRAGMENT = {
       float body = smoothstep(1.008, .992, r), shade = 0.;
       if (r < 1.02) {
         float z = sqrt(max(.0004, 1. - r * r)); vec3 n = vec3(m, z); vec2 g2 = m * (1.55 - .55 * z);                 // relief crowds together near the limb
-        float e = .012, h0 = relief(g2), hx = relief(g2 + vec2(e, 0.)), hy = relief(g2 + vec2(0., e));
-        vec3 nn = normalize(n - vec3(hx - h0, hy - h0, 0.) / e * .30 * smoothstep(0., .35, z)); float d = dot(nn, dir), globe = dot(n, dir);
+        vec4 k = texture2D(uMoonMap, g2 / 3.2 + .5); float h0 = k.z, sea = k.w;
+        vec3 nn = normalize(n - vec3(k.xy, 0.) * mix(.17, .07, uFull) * smoothstep(0., .5, z)); float d = dot(nn, dir), globe = dot(n, dir);
         float lit = smoothstep(-.04, .10, globe) * (.16 + .84 * smoothstep(-.05, .95, d)); shade = smoothstep(-.02, .25, globe);
-        float sea = smoothstep(.44, .60, noise(g2 * 1.6 + 5.3, 64.) * .65 + noise(g2 * 3.7 + 2.1, 64.) * .35);
-        vec3 face = mix(vec3(.60, .66, .80), vec3(1., .97, .88), sea) * (.80 + .45 * (h0 + .3)) * (.62 + .38 * pow(z, .5));
-        vec3 ball = vec3(.030, .046, .100) * (.5 + .9 * z) + face * vec3(.030, .040, .070) * z + face * lit * 1.32;
+        vec3 face = mix(vec3(.56, .61, .74), vec3(.98, .95, .87), sea) * (.94 + .9 * clamp(h0, -.25, .15)) * (.50 + .50 * pow(z, .6));
+        vec3 ball = vec3(.030, .046, .100) * (.5 + .9 * z) + face * vec3(.030, .040, .070) * z + face * lit * mix(1.12, .92, uFull);
         ball += vec3(.35, .55, 1.) * pow(1. - z, 4.) * .35 * smoothstep(-.3, .5, globe); night = mix(night, ball, body);
       }
       float out1 = max(r - 1., 0.); vec2 side = r > 0. ? m / r : m; float toward = .55 + .45 * dot(side, normalize(dir.xy + 1e-4)) * (1. - uFull) + .45 * uFull;
@@ -169,13 +173,21 @@ const FRAGMENT = {
       float s = uShadow.x * max(max(blob(p, vec2(530., 1330.), vec2(75., 15.)), blob(p, vec2(765., 1284.), vec2(75., 14.))), .62 * blob(p, vec2(640., 1318.), vec2(400., 34.)));
       s = max(s, uShadow.y * max(max(blob(p, vec2(728., 1327.), vec2(80., 15.)), blob(p, vec2(845., 1306.), vec2(70., 13.))), .66 * blob(p, vec2(760., 1335.), vec2(470., 36.))));
       c.rgb = grade(c.rgb * (1. - .72 * s)); gl_FragColor = vec4(c.rgb * c.a, c.a); }`,
-  hero: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow;
+  hero: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow; uniform vec4 uMoon; uniform vec3 uGlow;
+    float solid(vec2 q, float lod) { return textureLod(uMap, q, lod).a; }
     void main() { vec4 c = texture2D(uMap, vUv); if (c.a < .004) discard; vec2 p = toPictureF(vUv);
       if (uShow < 1.) {                                                                                      // soft wipe, like blown sand
         float n = noise(vec2(p.x / 210. + p.y / 420., p.y / 120.), 512.) * .45 + (1. - p.y / SIZE.y) * .55, e = smoothstep(n - .38, n + .38, uShow * 1.76 - .38);
         c.rgb = mix(c.rgb, vec3(.80, .63, .44), e * (1. - e) * 1.1); c.a *= e;
       }
-      c.rgb = grade(c.rgb) * (1. + .85 * uNight * (1. - smoothstep(.25, .65, luma(c.rgb)))); gl_FragColor = vec4(c.rgb * c.a, c.a); }`,
+      vec3 raw = c.rgb; c.rgb = grade(raw) * (1. + .85 * uNight * (1. - smoothstep(.25, .65, luma(raw)))) + raw * uNight * .13;
+      // roundness: the blurred outline gives a rough surface direction, lit by sun or moon, with a thin bright edge
+      vec2 e = 26. / SIZE; float r = solid(vUv + vec2(e.x, 0.), 4.5), l = solid(vUv - vec2(e.x, 0.), 4.5), u = solid(vUv + vec2(0., e.y), 4.5), d = solid(vUv - vec2(0., e.y), 4.5);
+      vec2 n = vec2(l - r, u - d), L = normalize(mix(mix(vec2(.93, -.36), vec2(.45, -.89), uDay), normalize(uMoon.xy - p), uNight));
+      float side = dot(n, L), rim = c.a * (1. - solid(vUv + vec2(L.x, -L.y) * 9. / SIZE, 1.5)), edge = 1. - smoothstep(.45, 1., (r + l + u + d) * .25);
+      c.rgb *= 1. + .42 * clamp(side, -.8, 1.) * (1. - .75 * smoothstep(.35, .8, luma(raw)));
+      vec3 beam = mix(mix(vec3(1., .60, .26) * .85, vec3(1., .97, .88) * .42, uDay), vec3(.50, .68, 1.) * (.30 + .45 * uFull), uNight);
+      c.rgb += beam * (rim * .9 + max(side, 0.) * .10) * (1. - .6 * smoothstep(.4, .85, luma(raw))) + uGlow * edge * uShow * (.22 + .5 * luma(c.rgb)); gl_FragColor = vec4(c.rgb * c.a, c.a); }`,
   // painted slash (water or fire) swept around the rider; black paper becomes transparent
   slash: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow, uSweep, uSpin; uniform vec4 uRect;
     void main() { vec2 p = toPictureF(vUv), d = (p - uRect.xy) / uRect.zw; float c = cos(uSpin), s = sin(uSpin); vec2 q = mat2(c, s, -s, c) * d;
@@ -188,23 +200,23 @@ const FRAGMENT = {
   aura: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow, uCold;
     void main() { vec2 p = toPictureF(vUv); if (p.x < 60. || p.x > 1560.) discard; float t = uTime, f = 0.;
       float w = noise(vec2(p.x / 46., p.y / 90. + t * 3.4), 512.), v = noise(vec2(p.x / 19. + 7., p.y / 40. + t * 5.2), 512.), n = w * .65 + v * .35;
-      for (int i = 0; i < 9; i++) { float k = float(i) / 8.; vec2 q = vUv + vec2((n - .5) * .055 * k + .020 * k, -k * .155); f = max(f, textureLod(uMap, q, 2.5).a * (1. - k * .92)); }
-      f = f * 1.25 - n * .62 - .10; float a = smoothstep(.0, .03, f) * uShow; if (a < .01) discard;
-      vec3 hot = f < .12 ? vec3(.78, .10, .05) : f < .26 ? vec3(.98, .38, .07) : f < .42 ? vec3(1., .72, .20) : vec3(1., .95, .70), cold = f < .12 ? vec3(.05, .16, .52) : f < .26 ? vec3(.10, .42, .88) : f < .42 ? vec3(.38, .78, 1.) : vec3(.90, .98, 1.);
-      a *= f < .12 ? .72 : .90; gl_FragColor = vec4(mix(hot, cold, uCold) * a, a); }`,
+      for (int i = 0; i < 9; i++) { float k = float(i) / 8.; vec2 q = vUv + vec2((n - .5) * .045 * k + .012 * k, -k * .105); f = max(f, smoothstep(.12, .9, textureLod(uMap, q, 3. + 2. * k).a) * (1. - k * .95)); }
+      f = f * 1.12 - n * .74 - .10; float a = smoothstep(.0, .03, f) * uShow; if (a < .01) discard;
+      vec3 hot = f < .14 ? vec3(.78, .10, .05) : f < .36 ? vec3(.98, .36, .06) : f < .66 ? vec3(1., .66, .16) : vec3(1., .86, .42), cold = f < .14 ? vec3(.05, .16, .52) : f < .36 ? vec3(.08, .38, .86) : f < .66 ? vec3(.26, .68, 1.) : vec3(.62, .90, 1.);
+      a *= f < .14 ? .60 : .82; gl_FragColor = vec4(mix(hot, cold, uCold) * a, a); }`,
   // burning wake of the arrow
   wake: `varying vec2 vUv; uniform float uFly;
-    void main() { if (uFly < 0.) discard; vec2 p = toPictureF(vUv); float head = 1290. + uFly * 4300., x = p.x - 1290., y = p.y - (365. + x * .093 + pow(max(x, 0.) / 4300., 2.) * 160.);
+    void main() { if (uFly < 0.) discard; vec2 p = toPictureF(vUv); float head = 1290. + uFly * 4300., x = p.x - 1290., y = p.y - (365. + x * .068 + pow(max(x, 0.) / 4300., 2.) * 160.);
       float u = (head - p.x) / 1500.; if (u < -.02 || x < -40.) discard; float n = noise(vec2(p.x / 90. + uFly * 26., p.y / 26.), 512.), n2 = noise(vec2(p.x / 34. + uFly * 50., p.y / 12. + 4.), 512.);
       float wide = mix(10., 95., pow(clamp(u, 0., 1.), .6)), spiral = sin(p.x / 62. - uFly * 34.) * wide * .55, d = min(abs(y) / wide, abs(y - spiral) / (wide * .38)), f = 1.15 - d - n * .7 - n2 * .35 - uFly * .55 - clamp(u, 0., 1.) * .25;
-      float a = smoothstep(0., .05, f) * smoothstep(-.02, .0, u); if (a < .01) discard; vec3 c = f < .16 ? vec3(.06, .22, .66) : f < .34 ? vec3(.14, .52, .95) : f < .55 ? vec3(.52, .86, 1.) : vec3(1.); gl_FragColor = vec4(c * a, a); }`,
+      float a = smoothstep(0., .05, f - .5 * (1. - smoothstep(-40., 150., x))) * smoothstep(-.02, .0, u); if (a < .01) discard; vec3 c = f < .16 ? vec3(.06, .22, .66) : f < .34 ? vec3(.14, .52, .95) : f < .55 ? vec3(.52, .86, 1.) : vec3(1.); gl_FragColor = vec4(c * a, a); }`,
   // speed lines and the white frame at the moment of release
   impact: `varying vec2 vUv; uniform float uFlash, uLines; uniform vec2 uFocus;
     void main() { if (uFlash + uLines < .01) discard; vec2 p = toPictureF(vUv), d = p - uFocus; float r = length(d) / 1500., k = atan(d.y, d.x) / 6.2832 + .5, seed = floor(uTime * 18.);
       float a = 0.; for (int i = 0; i < 2; i++) { float m = i == 0 ? 90. : 210., id = floor(k * m), h = hash(vec2(id, seed + float(i) * 31.)), w = abs(fract(k * m) - .5); a = max(a, step(.62, h) * smoothstep(.5 * h, .1, w) * smoothstep(.42 + .4 * h, .95 + .3 * h, r)); }
       a *= uLines; float white = uFlash * uFlash; gl_FragColor = vec4(vec3(1.) * max(a * .8, white), max(a * .8, white)); }`,
   arrow: `varying vec2 vUv; varying float vFly; uniform sampler2D uMap; uniform float uShow;
-    void main() { vec4 s = vec4(0.); for (int i = 0; i < 12; i++) { vec4 c = texture2D(uMap, vUv + vFly * float(i) * vec2(.0022, -.0022 * .093 * SIZE.x / SIZE.y)); s += vec4(c.rgb * c.a, c.a); }
+    void main() { vec4 s = vec4(0.); for (int i = 0; i < 12; i++) { vec4 c = texture2D(uMap, vUv + vFly * float(i) * vec2(.0022, -.0022 * .068 * SIZE.x / SIZE.y)); s += vec4(c.rgb * c.a, c.a); }
       s /= mix(12., 5., vFly); vec3 c = grade(s.rgb / max(s.a, .001)); float a = min(s.a, 1.) * smoothstep(.75, 1., uShow); gl_FragColor = vec4(c * a, a); }`,
 };
 
@@ -228,6 +240,14 @@ function layer(name, order, [sx, sy], vertex, fragment, uniforms) {
   mesh.name = name; mesh.renderOrder = order; mesh.frustumCulled = false;
   world.add(mesh);
   return mesh;
+}
+/** The relief is costly and never changes, so it is drawn a single time. */
+function bakeMoon() {
+  const rt = new THREE.WebGLRenderTarget(768, 768, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: shared, depthTest: false,
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: FRAG_COMMON + FRAGMENT.moonBake }));
+  const s = new THREE.Scene(), map = shared.uMoonMap; mesh.frustumCulled = false; s.add(mesh); map.value = null;
+  renderer.setRenderTarget(rt); renderer.render(s, camera); renderer.setRenderTarget(null); mesh.geometry.dispose(); mesh.material.dispose(); map.value = rt.texture; return rt;
 }
 function dust() {
   const n = CFG.dust, pos = new Float32Array(n * 3), rnd = new Float32Array(n * 4);
@@ -310,15 +330,16 @@ function updatePoses(dt) {
   const g = Math.sin(Math.PI * Math.sqrt(act.gust)); shared.uGust.value = act.gust > 0 ? g * g : 0; gustShift.value = (gustShift.value + shared.uGust.value * dt * .35) % 50;
   if (act.now === 'raise' && act.t > CFG.raiseSeconds) setPose('idle');
   if (act.now === 'aim') { if (!act.fired && act.t > CFG.aimSeconds) fire(); else if (act.fired && act.t > 1.1) setPose('idle'); }
+  const covered = (poses[act.now]?.show ?? 1) > .6;                // the old pose waits until the new one hides it
   for (const [name, p] of Object.entries(poses)) {
-    p.show = THREE.MathUtils.clamp(p.show + (act.now === name ? dt : -dt) / .7, 0, 1); p.mesh.visible = p.show > 0; p.mesh.material.uniforms.uShow.value = p.show;
+    p.show = THREE.MathUtils.clamp(p.show + (act.now === name ? dt / .45 : covered ? -dt / .4 : 0), 0, 1); p.mesh.visible = p.show > 0; p.mesh.material.uniforms.uShow.value = p.show;
     if (p.kick !== undefined) { p.kick *= Math.exp(-3.6 * dt); p.mesh.material.uniforms.uKick.value = p.kick; }
   }
   act.flash = Math.max(0, (act.flash || 0) - dt * 5.5); shared.uFlash.value = act.flash; shared.uFly.value = act.now === 'aim' && act.fired ? act.t : -1;
   if (fx) {
     const { raise, aim } = poses, on = (m, k, extra) => { m.visible = k > .001; const u = m.material.uniforms; u.uShow.value = k; for (const n in extra) u[n].value = extra[n]; };
     const rt = act.now === 'raise' ? act.t : 9, at = act.now === 'aim' ? act.t + (act.fired ? 9 : 0) : 9;
-    on(fx.auraHot, raise.show); on(fx.auraCold, aim.show * .95);
+    on(fx.auraHot, raise.show ** 2); on(fx.auraCold, aim.show ** 2 * .95);
     const ease = (t) => 1 - Math.exp(-t * 3.4);
     on(fx.fire, raise.show, { uSweep: rt < 9 ? ease(rt) : 1, uSpin: .12 * Math.sin(shared.uTime.value * .7) - .5 * Math.exp(-rt * 2) });
     on(fx.water, aim.show, { uSweep: act.fired ? 1 + Math.min(1, act.t * 1.6) : ease(Math.min(at, 9)), uSpin: -.10 * Math.sin(shared.uTime.value * .8) + .5 * Math.exp(-at * 2) });
@@ -336,7 +357,7 @@ async function loadPoses(idle) {
   const [raise, mRaise, aim, mAim, arrow, fireMap, waterMap] = await Promise.all(names.map((n) => texture(`${n}.png`, n.startsWith('mask'))));
   if (life.signal.aborted) { [raise, mRaise, aim, mAim, arrow, fireMap, waterMap].forEach((t) => t.dispose()); return; }
   const make = (name, map, mask, aimed, x, y) => {
-    const mesh = layer(name, 3, [160, 90], 'pose', 'hero', { uMap: map, uMask: mask, uPivot: new THREE.Vector2(x, y), uAim: aimed, uKick: 0, uShow: 0 });
+    const mesh = layer(name, 3, [160, 90], 'pose', 'hero', { uMap: map, uMask: mask, uPivot: new THREE.Vector2(x, y), uAim: aimed, uKick: 0, uShow: 0, uGlow: aimed ? new THREE.Vector3(.20, .55, 1.) : new THREE.Vector3(1., .42, .10) });
     mesh.visible = false; renderer.initTexture(map); renderer.initTexture(mask);      // upload now, no stutter on the first click
     return { mesh, show: 0, kick: 0, hit: hitMap(map.image) };
   };
@@ -368,7 +389,7 @@ const story = (() => {
     pin: (pose) => show(pose === 'aim' ? 2 : 4, 12),
     update(dt) {
       left -= dt; if (left <= 0) show((i + 1) % facts.length, 12);
-      if (swap > 0 && (swap -= dt) <= 0) { i = wanted; const b = document.createElement('b'); b.textContent = facts[i][0]; el.replaceChildren(b, facts[i][1]); el.classList.remove('off'); }
+      if (swap > 0 && (swap -= dt) <= 0) { i = wanted; const b = document.createElement('b'); b.textContent = facts[i][0]; el.replaceChildren(b, facts[i][1].replace(/-/g, '\u2060-\u2060')); el.classList.remove('off'); }
     },
   };
 })();
@@ -402,7 +423,7 @@ function resize() {
 
 /* -------------------------------------------------------------------- loop */
 const target = new THREE.Vector2(), pointer = new THREE.Vector2();
-let raf = 0, last = 0, clock = 0;
+let raf = 0, last = 0, clock = 0, moon = null;
 function draw(time, px = pointer.x, py = pointer.y) {
   const a = time / CFG.loop % 1 * Math.PI * 2;
   shared.uPhase.value = a;
@@ -430,7 +451,7 @@ function dispose() {
     o.geometry?.dispose();
     if (o.material) { for (const u of Object.values(o.material.uniforms)) if (u.value?.isTexture) u.value.dispose(); o.material.dispose(); }
   });
-  renderer.dispose();
+  moon?.dispose(); renderer.dispose();
 }
 
 function record() {
@@ -453,8 +474,8 @@ try {
   layer('sky', 0, [1, 1], 'sky', 'sky', { uMap: skyMap });
   layer('far', 1, [1, 40], 'far', 'far', { uMap: far, uLights: lights });
   layer('fg', 2, [96, 54], 'fg', 'fg', { uMap: fg, uDepth: depthFg });
-  poses.idle = { show: 1, mesh: layer('hero', 3, [192, 108], 'hero', 'hero', { uMap: hero, uDepth: depthHero, uMask: mask, uShow: 1 }) };
-  dust(); sand();
+  poses.idle = { show: 1, mesh: layer('hero', 3, [192, 108], 'hero', 'hero', { uMap: hero, uDepth: depthHero, uMask: mask, uShow: 1, uGlow: new THREE.Vector3() }) };
+  dust(); sand(); moon = bakeMoon();
 
   resize();
   on(window, 'resize', resize, { passive: true });
@@ -473,7 +494,7 @@ try {
   }
   on(document, 'visibilitychange', () => (document.hidden ? stop() : start()));
   on(canvas, 'webglcontextlost', (e) => { e.preventDefault(); stop(); });
-  on(canvas, 'webglcontextrestored', start);
+  on(canvas, 'webglcontextrestored', () => { moon?.dispose(); moon = bakeMoon(); start(); });
   on(window, 'pagehide', (e) => { if (!e.persisted) dispose(); });
 
   updatePoses(0); updateSky(0); story.update(0);
