@@ -2,6 +2,8 @@
 
 Wallpaper 2.5D interaktif di browser, dibuat dengan Three.js. Langitnya mengikuti jam komputer, bentuk bulannya mengikuti tanggal Hijriah, dan penunggangnya berganti pose saat diklik.
 
+**Lihat langsung: <https://mahezutora.github.io/saad-bin-abi-waqqash-live-wallpaper/>**
+
 ## Menjalankan
 
 ```bash
