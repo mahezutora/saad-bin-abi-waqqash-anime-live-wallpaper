@@ -45,7 +45,8 @@ const shared = {
   uDay: { value: 0 }, uNight: { value: 0 }, uGust: { value: 0 }, uFull: { value: 0 },
   uMoon: { value: new THREE.Vector4(1500, 200, Math.PI, 0) },   // x, y, phase angle, tilt
   uFlash: { value: 0 }, uFly: { value: -1 },                    // release flash, seconds since release
-  uMoonMap: { value: null },
+  uMoonMap: { value: null }, uBack: { value: null }, uAmb: { value: null }, uRes: { value: new THREE.Vector2(1, 1) },   // blurred scenery: light for the rider
+  uIdle: { value: null }, uRaise: { value: null }, uAimed: { value: null }, uShows: { value: new THREE.Vector3(1, 0, 0) },
   uShadow: { value: new THREE.Vector2() },                      // hoof shadows for raise / aim
 };
 
@@ -103,7 +104,7 @@ const VERTEX = {
 };
 
 const FRAG_COMMON = /* glsl */`
-  uniform float uPhase, uDay, uNight, uFull, uTime;
+  uniform float uPhase, uDay, uNight, uFull, uTime; uniform vec4 uMoon; uniform vec3 uShows;
   const vec2 SIZE = vec2(${W}., ${H}.);
   vec2 toPictureF(vec2 uv) { return vec2(uv.x, 1. - uv.y) * SIZE; }
   float luma(vec3 c) { return dot(c, vec3(.299, .587, .114)); }
@@ -117,77 +118,98 @@ const FRAG_COMMON = /* glsl */`
     return h / f; }
   float relief(vec2 q) { return crater(q, 2.3, 3.) * .8 + crater(q, 5.1, 17.) * .8 + crater(q, 11., 31.) * .7 + (noise(q * 14. + 40., 512.) - .5) * .025; }
   float sunGlow(vec2 p) { vec2 d = (p - vec2(2500., 500.)) / vec2(1050., 330.); return exp(-dot(d, d)); }
-  // golden-hour picture -> noon or moonlight
-  vec3 grade(vec3 c) {
-    if (uDay + uNight < .001) return c;
-    float L = luma(c);
-    vec3 noon = mix(vec3(L), c, .82) * vec3(1.10, 1.17, 1.33); noon = 1. - exp(-noon * 1.32); noon = mix(noon, noon * noon * (3. - 2. * noon), .35) * 1.13;
-    float n = pow(L, 1.12); vec3 moonlit = n * mix(vec3(.17, .24, .40), vec3(.30, .41, .62), uFull) + c * .045;
-    return mix(mix(c, noon, uDay), moonlit, uNight);
-  }\n`;
+  // golden-hour picture -> noon or moonlight.  The moon is the only key light at night: near it things are bright, away from it they sink into indigo
+  float moonPower() { return .45 + .55 * uFull; }
+  vec3 gradeAt(vec3 c, vec2 p) {
+    float L = luma(c); vec3 gold = mix(vec3(L), c, 1.08) * vec3(1.02, .94, .96);
+    vec3 noon = mix(vec3(L), c, .95) * vec3(1.04, 1.13, 1.30); noon = 1. - exp(-noon * 1.25); noon = mix(noon, noon * noon * (3. - 2. * noon), .55) * 1.10;
+    float near = exp(-length((p - uMoon.xy) / vec2(1000., 900.))), n = pow(L, 1.35);
+    vec3 moonlit = mix(vec3(.020, .026, .075), mix(vec3(.17, .29, .50), vec3(.40, .60, .80), near), n) * (.50 + 1.25 * near * moonPower() + .25 * uFull) + (c - L) * vec3(.17, .13, .18);
+    return mix(mix(gold, noon, uDay), max(moonlit, 0.), uNight);
+  }
+  vec3 grade(vec3 c) { return gradeAt(c, vec2(1000., 900.)); }
+  vec3 poseLight() { return vec3(1., .40, .10) * uShows.y + vec3(.16, .50, 1.) * uShows.z; }\n`;
 const FRAGMENT = {
   // moon surface, painted once into a texture: slope x, slope y, height, dark seas
   moonBake: `varying vec2 vUv; void main() { vec2 q = (vUv - .5) * 3.2; float e = .014, h = relief(q);
       float sea = smoothstep(.40, .62, noise(q * 1.5 + 5.3, 64.) * .62 + noise(q * 3.4 + 2.1, 64.) * .28 + noise(q * 9. + 8., 64.) * .10);
       gl_FragColor = vec4((relief(q + vec2(e, 0.)) - h) / e, (relief(q + vec2(0., e)) - h) / e, h, sea); }`,
-  sky: `varying vec2 vUv; uniform sampler2D uMap, uMoonMap; uniform vec4 uMoon;
+  sky: `varying vec2 vUv; uniform sampler2D uMap, uMoonMap;
     void main() {
       vec2 q = toPictureF(vUv), p = q; float w = 1. - smoothstep(330., 610., p.y), s = p.x / 330. + p.y / 210.;
       p += w * vec2(15. * sin(uPhase + s), 6. * cos(uPhase * 2. + s * 1.3)); vec3 c = texture2D(uMap, vec2(p.x, SIZE.y - p.y) / SIZE).rgb;
       float sun = exp(-length((p - vec2(2480., 470.)) / vec2(900., 380.)) * 1.6); c *= 1. + sun * (.05 * sin(uPhase * 2.) + .03 * sin(uPhase * 5. + 1.));
       float L = luma(c), low = smoothstep(380., 700., p.y);
-      vec3 noon = mix(vec3(.27, .49, .78), vec3(.97, .98, 1.), smoothstep(.26, .74, L + low * .12)); noon = mix(noon, vec3(.80, .88, .95), low * .55); noon = mix(noon, c * 1.15, .10);
+      vec3 noon = mix(vec3(.13, .37, .74), vec3(.96, .98, 1.), smoothstep(.28, .76, L + low * .06)); noon = mix(noon, vec3(.58, .78, .94), low * .60); noon = mix(noon, c * 1.1, .10);
+      c = mix(vec3(L), c, 1.12) * vec3(1.02, .93, .97);
       if (uNight < .001) { gl_FragColor = vec4(mix(c, noon, uDay), 1.); return; }
-      vec3 night = pow(L, 1.35) * mix(vec3(.13, .19, .35), vec3(.24, .33, .54), uFull) * (1. - .80 * sunGlow(p)) + vec3(.010, .017, .038);
+      float md = length(q - uMoon.xy), cloud = smoothstep(.36, .80, L) * (1. - .75 * sunGlow(p)), pow1 = moonPower(), h01 = clamp(q.y / 700., 0., 1.);
+      vec3 night = mix(vec3(.010, .026, .062), vec3(.040, .120, .225), h01 * h01) + vec3(.05, .035, .11) * smoothstep(.55, 1., h01);
+      night += vec3(.13, .30, .52) * exp(-md / 420.) * .62 * pow1 + vec3(.07, .15, .31) * exp(-md / 1000.) * .55 * pow1;      // air glowing around the moon
+      vec3 lit = mix(vec3(.050, .070, .170), vec3(.68, .80, 1.), exp(-max(md - 230., 0.) / 420.) * pow1); night = mix(night, lit * (.45 + .75 * L), cloud * .80);
       // stars
       vec2 g = q / 15., id = floor(g), f = fract(g) - .5; float h = hash(id + 3.), star = step(.955, h) * smoothstep(.20, .0, length(f - (vec2(hash(id + 7.), hash(id + 11.)) - .5) * .5));
       night += star * (.35 + .65 * hash(id)) * (.7 + .3 * sin(uPhase * (4. + floor(h * 400.) - 380.) + h * 900.)) * (1. - smoothstep(.36, .56, L)) * (1. - smoothstep(420., 640., q.y)) * vec3(.80, .88, 1.) * (1. - .45 * uFull);
-      // moon: a cratered globe lit from the side the Hijri day asks for
-      vec2 m = (q - uMoon.xy) / 128.; float r = length(m), a = uMoon.z; vec3 dir = normalize(vec3(sin(a) * cos(uMoon.w), sin(a) * sin(uMoon.w), -cos(a)));
-      float body = smoothstep(1.008, .992, r), shade = 0.;
+      // moon: a large painted globe standing in the same air and behind the same clouds as everything else
+      vec2 m = (q - uMoon.xy) / 262.; float r = length(m), a = uMoon.z; vec3 dir = normalize(vec3(sin(a) * cos(uMoon.w), sin(a) * sin(uMoon.w), -cos(a)));
+      float body = smoothstep(1.004, .994, r), veil = cloud * smoothstep(-.75, .95, m.y + .35 * sin(p.x / 210.)) * .80;
+      float drift = uPhase / 6.2832, wisp = noise(vec2(q.x / 322. - drift * 8., q.y / 34.), 8.) * .6 + noise(vec2(q.x / 161. - drift * 8., q.y / 15. + 5.), 16.) * .4;   // thin clouds sliding past
+      veil = max(veil, smoothstep(.50, .78, wisp) * smoothstep(-.15, .75, m.y) * .72);
       if (r < 1.02) {
-        float z = sqrt(max(.0004, 1. - r * r)); vec3 n = vec3(m, z); vec2 g2 = m * (1.55 - .55 * z);                 // relief crowds together near the limb
-        vec4 k = texture2D(uMoonMap, g2 / 3.2 + .5); float h0 = k.z, sea = k.w;
-        vec3 nn = normalize(n - vec3(k.xy, 0.) * mix(.17, .07, uFull) * smoothstep(0., .5, z)); float d = dot(nn, dir), globe = dot(n, dir);
-        float lit = smoothstep(-.04, .10, globe) * (.16 + .84 * smoothstep(-.05, .95, d)); shade = smoothstep(-.02, .25, globe);
-        vec3 face = mix(vec3(.56, .61, .74), vec3(.98, .95, .87), sea) * (.94 + .9 * clamp(h0, -.25, .15)) * (.50 + .50 * pow(z, .6));
-        vec3 ball = vec3(.030, .046, .100) * (.5 + .9 * z) + face * vec3(.030, .040, .070) * z + face * lit * mix(1.12, .92, uFull);
-        ball += vec3(.35, .55, 1.) * pow(1. - z, 4.) * .35 * smoothstep(-.3, .5, globe); night = mix(night, ball, body);
+        float z = sqrt(max(.0004, 1. - r * r)); vec2 g2 = m * (1.45 - .45 * z); vec4 k = texture2D(uMoonMap, g2 / 3.2 + .5);
+        vec3 n = normalize(vec3(m, z) - vec3(k.xy, 0.) * .055 * smoothstep(0., .5, z)); float lit1 = smoothstep(-.06, .34, dot(n, dir));
+        vec3 face = mix(vec3(.50, .62, .82), vec3(1.04, 1., .90), k.w) * (.97 + .45 * clamp(k.z, -.25, .15)) * mix(.80, 1.04, pow(z, .55));
+        vec3 ball = mix(night * .92 + vec3(.020, .030, .065) * z, face * .80, lit1); night = mix(night, mix(ball, lit * (.55 + .6 * L), veil), body);
       }
-      float out1 = max(r - 1., 0.); vec2 side = r > 0. ? m / r : m; float toward = .55 + .45 * dot(side, normalize(dir.xy + 1e-4)) * (1. - uFull) + .45 * uFull;
-      night += (1. - body) * (vec3(.62, .76, 1.) * .42 * exp(-out1 * 5.) * toward + vec3(.30, .44, .85) * .26 * exp(-out1 * 1.1)) * (.25 + .75 * uFull) * (.7 + L);
+      vec2 side = r > 0. ? m / r : m; float toward = mix(.5 + .5 * dot(side, normalize(dir.xy + 1e-4)), 1., uFull), out1 = max(r - 1., 0.);
+      night += (1. - body) * vec3(.50, .68, 1.) * .40 * exp(-out1 * 7.) * toward * pow1;
       gl_FragColor = vec4(mix(mix(c, noon, uDay), night, uNight), 1.); }`,
   far: `varying vec2 vUv; uniform sampler2D uMap, uLights;
     void main() {
-      vec4 c = texture2D(uMap, vUv); vec2 p = toPictureF(vUv); float t = uPhase / 6.2832; c.a = mix(c.a, smoothstep(.45, 1., c.a), max(uDay, uNight));                     // mist rolling through the valley
+      vec4 c = texture2D(uMap, vUv, .7); vec2 p = toPictureF(vUv); float t = uPhase / 6.2832; c.a = mix(c.a, smoothstep(.45, 1., c.a), max(uDay, uNight));                     // mist rolling through the valley
       float n = noise(vec2(p.x / 330. - t * 8., p.y / 85.), 8.) * .6 + noise(vec2(p.x / 140. - t * 16., p.y / 45. + 7.), 16.) * .4;
       float band = smoothstep(720., 900., p.y) * (1. - .45 * smoothstep(1150., 1400., p.y));
-      c.rgb = mix(c.rgb, vec3(.86, .72, .55), smoothstep(.42, .85, n) * band * .34 * (1. - .5 * uDay));
-      c.rgb = grade(c.rgb) * (1. - uNight * (.25 + .55 * sunGlow(p)));
+      float fog = smoothstep(.36, .85, n) * band; c.rgb = gradeAt(c.rgb, p) * (1. - uNight * .45 * sunGlow(p));
+      vec3 air = mix(mix(vec3(.93, .62, .47), vec3(.70, .82, .93), uDay), mix(vec3(.075, .105, .27), vec3(.22, .32, .62), exp(-length((p - vec2(uMoon.x, 760.)) / vec2(900., 420.))) * moonPower()), uNight);
+      c.rgb = mix(c.rgb, air, clamp((1. - smoothstep(640., 1020., p.y)) * .62 + fog * .42, 0., .85));           // distance fades into the colour of the sky
       vec3 l = texture2D(uLights, vUv).rgb; float fl = .82 + .18 * sin(uPhase * (20. + floor(l.g * 30.)) + l.g * 60.);
       c.rgb += uNight * fl * (l.r * vec3(1., .74, .38) + l.b * vec3(.62, .30, .09)) * (1. - .45 * smoothstep(.5, .9, n) * band);
       gl_FragColor = vec4(c.rgb * c.a, c.a); }`,
-  fg: `varying vec2 vUv; uniform sampler2D uMap; uniform vec2 uShadow;
+  fg: `varying vec2 vUv; uniform sampler2D uMap, uIdle, uRaise, uAimed; uniform vec2 uShadow;
     float blob(vec2 p, vec2 c, vec2 r) { vec2 d = (p - c) / r; return exp(-dot(d, d)); }
     void main() { vec4 c = texture2D(uMap, vUv); vec2 p = toPictureF(vUv);
       float s = uShadow.x * max(max(blob(p, vec2(530., 1330.), vec2(75., 15.)), blob(p, vec2(765., 1284.), vec2(75., 14.))), .62 * blob(p, vec2(640., 1318.), vec2(400., 34.)));
       s = max(s, uShadow.y * max(max(blob(p, vec2(728., 1327.), vec2(80., 15.)), blob(p, vec2(845., 1306.), vec2(70., 13.))), .66 * blob(p, vec2(760., 1335.), vec2(470., 36.))));
-      c.rgb = grade(c.rgb * (1. - .72 * s)); gl_FragColor = vec4(c.rgb * c.a, c.a); }`,
-  hero: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow; uniform vec4 uMoon; uniform vec3 uGlow;
+      if (p.y > 1240.) {                                                       // the rider's own shape, thrown on the ground away from the light
+        float y0 = 1306., k = mix(mix(2.6, 7., uDay), 3.2, uNight), lean = mix(mix(2.6, .5, uDay), (uMoon.x - 860.) / 420., uNight), d = p.y - y0; vec2 q = vec2(p.x + d * lean, y0 - 26. - max(d, -30.) * k); q = vec2(q.x, SIZE.y - q.y) / SIZE;
+        float thrown = textureLod(uIdle, q, 3.5).a * uShows.x + textureLod(uRaise, q, 3.5).a * uShows.y + textureLod(uAimed, q, 3.5).a * uShows.z;
+        float feet = uShows.x * max(max(blob(p, vec2(547., 1294.), vec2(80., 14.)), blob(p, vec2(728., 1272.), vec2(75., 13.))), max(blob(p, vec2(1020., 1345.), vec2(85., 15.)), blob(p, vec2(1130., 1317.), vec2(80., 14.))));
+        s = max(max(s, feet), min(thrown, 1.) * smoothstep(1262., 1310., p.y) * .85);
+      }
+      c.rgb = gradeAt(c.rgb, p) * (1. - .74 * s * mix(vec3(1.), vec3(1., .93, .80), uNight));
+      vec2 fl = (p - vec2(800., 1300.)) / vec2(720., 210.); c.rgb += poseLight() * exp(-dot(fl, fl)) * (.10 + .75 * luma(texture2D(uMap, vUv).rgb)) * mix(.75, .35, uDay) * (1. - .6 * s); gl_FragColor = vec4(c.rgb * c.a, c.a); }`,
+  hero: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow; uniform sampler2D uBack, uAmb; uniform vec2 uRes;
     float solid(vec2 q, float lod) { return textureLod(uMap, q, lod).a; }
     void main() { vec4 c = texture2D(uMap, vUv); if (c.a < .004) discard; vec2 p = toPictureF(vUv);
       if (uShow < 1.) {                                                                                      // soft wipe, like blown sand
         float n = noise(vec2(p.x / 210. + p.y / 420., p.y / 120.), 512.) * .45 + (1. - p.y / SIZE.y) * .55, e = smoothstep(n - .38, n + .38, uShow * 1.76 - .38);
         c.rgb = mix(c.rgb, vec3(.80, .63, .44), e * (1. - e) * 1.1); c.a *= e;
       }
-      vec3 raw = c.rgb; c.rgb = grade(raw) * (1. + .85 * uNight * (1. - smoothstep(.25, .65, luma(raw)))) + raw * uNight * .13;
-      // roundness: the blurred outline gives a rough surface direction, lit by sun or moon, with a thin bright edge
-      vec2 e = 26. / SIZE; float r = solid(vUv + vec2(e.x, 0.), 4.5), l = solid(vUv - vec2(e.x, 0.), 4.5), u = solid(vUv + vec2(0., e.y), 4.5), d = solid(vUv - vec2(0., e.y), 4.5);
-      vec2 n = vec2(l - r, u - d), L = normalize(mix(mix(vec2(.93, -.36), vec2(.45, -.89), uDay), normalize(uMoon.xy - p), uNight));
-      float side = dot(n, L), rim = c.a * (1. - solid(vUv + vec2(L.x, -L.y) * 9. / SIZE, 1.5)), edge = 1. - smoothstep(.45, 1., (r + l + u + d) * .25);
-      c.rgb *= 1. + .42 * clamp(side, -.8, 1.) * (1. - .75 * smoothstep(.35, .8, luma(raw)));
-      vec3 beam = mix(mix(vec3(1., .60, .26) * .85, vec3(1., .97, .88) * .42, uDay), vec3(.50, .68, 1.) * (.30 + .45 * uFull), uNight);
-      c.rgb += beam * (rim * .9 + max(side, 0.) * .10) * (1. - .6 * smoothstep(.4, .85, luma(raw))) + uGlow * edge * uShow * (.22 + .5 * luma(c.rgb)); gl_FragColor = vec4(c.rgb * c.a, c.a); }`,
+      // the rider is lit by the picture he stands in: key light from sun or moon, fill from the blurred scenery behind him
+      vec3 raw = c.rgb; float lum = luma(raw); vec2 scr = gl_FragCoord.xy / uRes; vec3 amb = texture2D(uAmb, scr).rgb, back = texture2D(uBack, scr).rgb;
+      vec2 e = 30. / SIZE; float r = solid(vUv + vec2(e.x, 0.), 4.6), l = solid(vUv - vec2(e.x, 0.), 4.6), u = solid(vUv + vec2(0., e.y), 4.6), d = solid(vUv - vec2(0., e.y), 4.6);
+      vec2 n = vec2(l - r, u - d), L = normalize(mix(mix(vec2(2480., 420.) - p, vec2(900., -1100.), uDay), uMoon.xy - p, uNight));
+      float side = dot(n, L), form = smoothstep(-.32, .42, side), edge = 1. - smoothstep(.50, 1., (r + l + u + d) * .25);
+      vec3 gold = mix(vec3(lum), raw, 1.05) * mix(vec3(.60, .48, .60), vec3(1.12, .92, .76), form * .75 + .12);
+      vec3 noon = raw * mix(vec3(.80, .86, 1.02), vec3(1.14, 1.10, 1.04), form * .7 + .2);
+      vec3 cool = mix(vec3(lum), raw, 1.) * mix(vec3(.23, .27, .43), vec3(.70, .80, 1.), form * .8 + .10 * uFull) + vec3(.010, .014, .040);
+      c.rgb = mix(mix(gold, noon, uDay), cool * (.72 + .5 * moonPower()), uNight);
+      vec3 hue = amb / max(luma(amb), .02); c.rgb *= mix(vec3(1.), clamp(hue, .4, 1.8), .22);
+      float rim = 1. - solid(vUv + vec2(L.x, -L.y) * 5. / SIZE, 1.), soft = 1. - solid(vUv + vec2(L.x, -L.y) * 26. / SIZE, 3.4);
+      vec3 key = mix(mix(vec3(1.25, .66, .28), vec3(.9, .9, .82) * .55, uDay), vec3(.66, .84, 1.20) * (.35 + .75 * moonPower()), uNight);
+      c.rgb += key * (rim * .85 + soft * soft * .11) * (1. - .55 * smoothstep(.5, .9, lum)); c.rgb = mix(c.rgb, max(c.rgb, min(back, vec3(.62, .66, .74))), edge * edge * .34);
+      c.rgb = mix(c.rgb, amb * 1.15, smoothstep(1020., 1400., p.y) * .16);                                   // feet stand in the same haze
+      c.rgb += poseLight() * edge * (.07 + .60 * lum) * uShow; gl_FragColor = vec4(c.rgb * c.a, c.a); }`,
   // painted slash (water or fire) swept around the rider; black paper becomes transparent
   slash: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow, uSweep, uSpin; uniform vec4 uRect;
     void main() { vec2 p = toPictureF(vUv), d = (p - uRect.xy) / uRect.zw; float c = cos(uSpin), s = sin(uSpin); vec2 q = mat2(c, s, -s, c) * d;
@@ -195,15 +217,20 @@ const FRAGMENT = {
       q += .010 * vec2(sin(uTime * 3. + q.y * 22.), cos(uTime * 2.6 + q.x * 19.)); vec3 k = texture2D(uMap, vec2(q.x + .5, .5 - q.y)).rgb; float a = max(k.r, max(k.g, k.b)); a = smoothstep(.10, .42, a);
       float turn = fract(atan(-q.y, -q.x) / 6.2832 + .5 + .16), wipe = smoothstep(turn - .10, turn, uSweep * 1.15) * (1. - smoothstep(turn - .05, turn + .25, (uSweep - 1.) * 1.3));
       float tear = smoothstep(.0, .25, uShow * 1.3 - noise(p / 38., 512.) * .8); a *= wipe * tear * smoothstep(.5, .44, max(abs(q.x), abs(q.y)));
-      gl_FragColor = vec4(k * a * 1.12, a * .92); }`,
-  // flames that rise from the outline of the pose, in flat cel colours
+      gl_FragColor = vec4(k * a * mix(1.05, .90, uNight), a * .92); }`,
+  // glowing wisps that stream up from the outline of the pose
   aura: `varying vec2 vUv; uniform sampler2D uMap; uniform float uShow, uCold;
-    void main() { vec2 p = toPictureF(vUv); if (p.x < 60. || p.x > 1560.) discard; float t = uTime, f = 0.;
-      float w = noise(vec2(p.x / 46., p.y / 90. + t * 3.4), 512.), v = noise(vec2(p.x / 19. + 7., p.y / 40. + t * 5.2), 512.), n = w * .65 + v * .35;
-      for (int i = 0; i < 9; i++) { float k = float(i) / 8.; vec2 q = vUv + vec2((n - .5) * .045 * k + .012 * k, -k * .105); f = max(f, smoothstep(.12, .9, textureLod(uMap, q, 3. + 2. * k).a) * (1. - k * .95)); }
-      f = f * 1.12 - n * .74 - .10; float a = smoothstep(.0, .03, f) * uShow; if (a < .01) discard;
-      vec3 hot = f < .14 ? vec3(.78, .10, .05) : f < .36 ? vec3(.98, .36, .06) : f < .66 ? vec3(1., .66, .16) : vec3(1., .86, .42), cold = f < .14 ? vec3(.05, .16, .52) : f < .36 ? vec3(.08, .38, .86) : f < .66 ? vec3(.26, .68, 1.) : vec3(.62, .90, 1.);
-      a *= f < .14 ? .60 : .82; gl_FragColor = vec4(mix(hot, cold, uCold) * a, a); }`,
+    void main() { vec2 p = toPictureF(vUv); if (p.x < 40. || p.x > 1640.) discard; float t = uTime, f = 0., glow = 0.;
+      float n = noise(vec2(p.x / 58. + sin(p.y / 90. - t * 2.) * .6, p.y / 210. + t * 2.6), 512.), v = noise(vec2(p.x / 24. + 7. + sin(p.y / 50. - t * 3.) * .4, p.y / 110. + t * 4.2), 512.);
+      for (int i = 1; i < 8; i++) { float k = float(i) / 7.; vec2 q = vUv + vec2((n - .5) * .030 * k + .010 * k, -k * .085); float a = textureLod(uMap, q, 3.6 + 1.6 * k).a; f = max(f, a * (1. - k * .9)); glow += a; }
+      float wisp = smoothstep(.34, .95, f + .30 - n * .55 - v * .25), line = smoothstep(.10, .0, abs(f - .30 - n * .35)) * .55; glow *= 1. / 7.;
+      vec3 hot = mix(vec3(.95, .16, .03), vec3(1.25, .72, .22), wisp), cold = mix(vec3(.04, .22, .85), vec3(.42, .86, 1.25), wisp);
+      vec3 c = mix(hot, cold, uCold) * (wisp * .75 + line * .5 + glow * glow * .22) * uShow; gl_FragColor = vec4(c, clamp(wisp * .35 * uShow, 0., 1.)); }`,
+  // low mist in front of the hooves; it takes its colour from the scene
+  mist: `varying vec2 vUv; uniform sampler2D uAmb; uniform vec2 uRes;
+    void main() { vec2 p = toPictureF(vUv); if (p.y < 1000.) discard; float t = uPhase / 6.2832; vec3 amb = texture2D(uAmb, gl_FragCoord.xy / uRes).rgb;
+      float n = noise(vec2(p.x / 322. - t * 8., p.y / 70.), 8.) * .6 + noise(vec2(p.x / 161. - t * 16., p.y / 38. + 9.), 16.) * .4, a = smoothstep(.34, .82, n) * smoothstep(1080., 1330., p.y) * mix(.50, .22, uDay);
+      vec3 c = amb * 1.25 + mix(vec3(.10, .05, .03), vec3(.03, .05, .11), uNight) + poseLight() * .22 * exp(-pow((p.x - 800.) / 620., 2.)); gl_FragColor = vec4(c * a, a); }`,
   // burning wake of the arrow
   wake: `varying vec2 vUv; uniform float uFly;
     void main() { if (uFly < 0.) discard; vec2 p = toPictureF(vUv); float head = 1290. + uFly * 4300., x = p.x - 1290., y = p.y - (365. + x * .068 + pow(max(x, 0.) / 4300., 2.) * 160.);
@@ -296,6 +323,50 @@ function sand() {
   m.name = 'sand'; m.renderOrder = 6; m.frustumCulled = false; world.add(m);
 }
 
+/* ----------------------------------------------------------- compositing
+   scenery -> blur (fill light for the rider) -> rider and effects -> bloom -> one grade for the whole frame */
+const post = (() => {
+  const target = (type = THREE.HalfFloatType) => new THREE.WebGLRenderTarget(4, 4, { type, depthBuffer: false });
+  const main = target(), b8 = [target(), target()], b32 = [target(), target()], g4 = [target(), target()], g16 = [target(), target()];
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), stage = new THREE.Scene(); quad.frustumCulled = false; stage.add(quad);
+  const make = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ uniforms, fragmentShader, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }' });
+  const down = make(`varying vec2 vUv; uniform sampler2D uTex; uniform vec2 uStep; uniform float uCut;
+    void main() { vec3 c = vec3(0.); for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) { vec3 k = min(texture2D(uTex, vUv + (vec2(float(x), float(y)) - 1.5) * uStep).rgb, 2.); float m = max(k.r, max(k.g, k.b)); c += uCut > 0. ? k * smoothstep(uCut, uCut + .35, m) : k; } gl_FragColor = vec4(c / 16., 1.); }`,
+  { uTex: { value: null }, uStep: { value: new THREE.Vector2() }, uCut: { value: 0 } });
+  const blur = make(`varying vec2 vUv; uniform sampler2D uTex; uniform vec2 uStep;
+    void main() { vec3 c = texture2D(uTex, vUv).rgb * .1964; c += (texture2D(uTex, vUv + uStep * 1.4118).rgb + texture2D(uTex, vUv - uStep * 1.4118).rgb) * .2969; c += (texture2D(uTex, vUv + uStep * 3.2941).rgb + texture2D(uTex, vUv - uStep * 3.2941).rgb) * .0945; c += (texture2D(uTex, vUv + uStep * 5.1765).rgb + texture2D(uTex, vUv - uStep * 5.1765).rgb) * .0104; gl_FragColor = vec4(c, 1.); }`,
+  { uTex: { value: null }, uStep: { value: new THREE.Vector2() } });
+  const final = make(`varying vec2 vUv; uniform sampler2D uTex, uNear, uWide; uniform vec2 uLight; uniform float uDay, uNight, uTime, uFlash, uAspect;
+    float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    void main() {
+      vec2 d = vUv - .5, split = d * uFlash * .010; vec3 c = texture2D(uTex, vUv).rgb; if (uFlash > .01) { c.r = texture2D(uTex, vUv + split).r; c.b = texture2D(uTex, vUv - split).b; }
+      vec3 rays = vec3(0.); vec2 q = vUv, s = (uLight - vUv) / 14.; float w = 1.; for (int i = 0; i < 12; i++) { q += s; rays += texture2D(uWide, q).rgb * w; w *= .90; }
+      c += texture2D(uNear, vUv).rgb * mix(mix(.15, .10, uDay), .20, uNight) + texture2D(uWide, vUv).rgb * mix(mix(.12, .07, uDay), .20, uNight) + rays * mix(mix(.010, .005, uDay), .017, uNight);
+      float L = dot(c, vec3(.299, .587, .114)); c = mix(vec3(L), c, 1.14);
+      vec3 lo = mix(mix(vec3(.030, -.006, .040), vec3(-.004, .006, .030), uDay), vec3(-.002, .006, .020), uNight), hi = mix(mix(vec3(.05, .012, -.05), vec3(.015, .008, -.01), uDay), vec3(-.012, .010, .020), uNight);
+      c += lo * (1. - smoothstep(0., .45, L)) + hi * smoothstep(.45, 1., L);                                  // same shadow and highlight tint on every layer
+      c = mix(c, .78 + .24 * (1. - exp(-(c - .78) / .24)), step(.78, c));
+      vec2 v = d * vec2(1., .92); c *= 1. - mix(.72, .24, uDay) * smoothstep(.10, .62, dot(v, v) * 1.35);
+      gl_FragColor = vec4(c + (hash(gl_FragCoord.xy + floor(uTime * 24.) * 7.) - .5) * .022, 1.); }`,
+  { uTex: { value: main.texture }, uNear: { value: g4[0].texture }, uWide: { value: g16[0].texture }, uLight: { value: new THREE.Vector2(.5, .5) }, uDay: shared.uDay, uNight: shared.uNight, uTime: shared.uTime, uFlash: shared.uFlash, uAspect: { value: 1 } });
+  const pass = (material, from, to, sx, sy) => { quad.material = material; if (material !== final) { material.uniforms.uTex.value = from.texture; material.uniforms.uStep.value.set(sx, sy); } renderer.setRenderTarget(to); renderer.render(stage, cam); };
+  const reduce = (from, pair, cut = 0) => { down.uniforms.uCut.value = cut; const k = from.width / pair[0].width / 4; pass(down, from, pair[0], k / from.width, k / from.height); };
+  const soften = (pair, times = 1) => { for (let i = 0; i < times; i++) { pass(blur, pair[0], pair[1], 1 / pair[0].width, 0); pass(blur, pair[1], pair[0], 0, 1 / pair[0].height); } };
+  shared.uBack.value = b8[0].texture; shared.uAmb.value = b32[0].texture;
+  return {
+    size(w, h) { main.setSize(w, h); for (const [p, k] of [[b8, 8], [b32, 32], [g4, 4], [g16, 16]]) for (const t of p) t.setSize(Math.ceil(w / k), Math.ceil(h / k)); shared.uRes.value.set(w, h); },
+    render() {
+      const sc = world.scale.x, m = shared.uMoon.value, n = shared.uNight.value, x = n > .5 ? m.x : 2480, y = n > .5 ? m.y : 470;
+      final.uniforms.uLight.value.set(((x - W / 2) * sc + world.position.x) / innerWidth + .5, .5 - (y - H / 2) * sc / innerHeight);
+      camera.layers.set(1); renderer.autoClear = true; renderer.setRenderTarget(main); renderer.render(scene, camera);
+      reduce(main, b8); soften(b8); reduce(b8[0], b32); soften(b32, 2);
+      camera.layers.set(0); renderer.autoClear = false; renderer.setRenderTarget(main); renderer.render(scene, camera); renderer.autoClear = true;
+      reduce(main, g4, .60 + .28 * shared.uDay.value); reduce(g4[0], g16); soften(g4); soften(g16, 2); pass(final, null, null);
+    },
+    dispose() { for (const t of [main, ...b8, ...b32, ...g4, ...g16]) t.dispose(); for (const m of [down, blur, final]) m.dispose(); quad.geometry.dispose(); },
+  };
+})();
+
 /* ------------------------------------------------------------------- poses */
 const poses = {}, act = { now: 'idle', t: 0, next: 'raise', fired: false, shake: 0, gust: 0 };
 /** Small alpha map so that clicks can tell the rider from the landscape. */
@@ -348,7 +419,7 @@ function updatePoses(dt) {
   }
   if (poses.aim) {
     const a = poses.aim.arrow; a.material.uniforms.uShow.value = poses.aim.show; if (act.now === 'aim') a.material.uniforms.uFly.value = act.fired ? act.t : 0;
-    a.visible = poses.aim.show > 0 && a.material.uniforms.uFly.value < .6; shared.uShadow.value.set(poses.raise.show, poses.aim.show);
+    a.visible = poses.aim.show > 0 && a.material.uniforms.uFly.value < .6; shared.uShadow.value.set(poses.raise.show, poses.aim.show); shared.uShows.value.set(poses.idle.show, poses.raise.show, poses.aim.show);
   }
 }
 let fx = null;
@@ -357,10 +428,11 @@ async function loadPoses(idle) {
   const [raise, mRaise, aim, mAim, arrow, fireMap, waterMap] = await Promise.all(names.map((n) => texture(`${n}.png`, n.startsWith('mask'))));
   if (life.signal.aborted) { [raise, mRaise, aim, mAim, arrow, fireMap, waterMap].forEach((t) => t.dispose()); return; }
   const make = (name, map, mask, aimed, x, y) => {
-    const mesh = layer(name, 3, [160, 90], 'pose', 'hero', { uMap: map, uMask: mask, uPivot: new THREE.Vector2(x, y), uAim: aimed, uKick: 0, uShow: 0, uGlow: aimed ? new THREE.Vector3(.20, .55, 1.) : new THREE.Vector3(1., .42, .10) });
+    const mesh = layer(name, 3, [160, 90], 'pose', 'hero', { uMap: map, uMask: mask, uPivot: new THREE.Vector2(x, y), uAim: aimed, uKick: 0, uShow: 0 });
     mesh.visible = false; renderer.initTexture(map); renderer.initTexture(mask);      // upload now, no stutter on the first click
     return { mesh, show: 0, kick: 0, hit: hitMap(map.image) };
   };
+  shared.uRaise.value = raise; shared.uAimed.value = aim;
   poses.raise = make('raise', raise, mRaise, 0, 650, 1315);
   const a = make('aim', aim, mAim, 1, 790, 1320);
   a.arrow = layer('arrow', 4, [1, 1], 'arrow', 'arrow', { uMap: arrow, uFly: 0, uShow: 0 }); a.arrow.visible = false; renderer.initTexture(arrow);
@@ -401,7 +473,7 @@ function updateSky(dt) {
   if (sky.wait <= 0) {
     sky.wait = 1; const now = new Date(); if (sky.hour !== null) now.setHours(Math.floor(sky.hour), Math.round(sky.hour % 1 * 60), 0);
     const h = now.getHours() + now.getMinutes() / 60, date = hijri(now, CFG.sunset, CFG.hijriOffset), l = light(h, CFG.sunrise, CFG.sunset), day = Number(Q.get('hijri')) || date.day, a = moonAngle(day), k = l.moonPath;
-    sky.target = { ...l, full: (1 - Math.cos(a)) / 2 }; shared.uMoon.value.set(1660 - 170 * k, 190 + 40 * (2 * k - 1) ** 2, a, a < Math.PI ? .45 : -.45);
+    sky.target = { ...l, full: (1 - Math.cos(a)) / 2 }; shared.uMoon.value.set(1400 - 90 * k, 330 + 30 * (2 * k - 1) ** 2, a, a < Math.PI ? .45 : -.45);
     const t = `${String(now.getHours()).padStart(2, '0')}.${String(now.getMinutes()).padStart(2, '0')}`; if (clockTime.textContent !== t) clockTime.textContent = t;
     const d = `${date.text} · ${gregorian.format(now)}`; if (clockDate.textContent !== d) clockDate.textContent = d;
   }
@@ -414,7 +486,7 @@ let sized = '';
 function resize() {
   const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight), dpr = Math.min(window.devicePixelRatio || 1, CFG.maxPixelRatio);
   if (sized === (sized = `${w}x${h}@${dpr}`)) return;
-  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
+  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); post.size(Math.floor(w * dpr), Math.floor(h * dpr));
   camera.left = -w / 2; camera.right = w / 2; camera.top = h / 2; camera.bottom = -h / 2; camera.updateProjectionMatrix();
   const s = Math.max(w / W, h / H) * CFG.zoom, slack = Math.max(0, (W * s / CFG.zoom - w) / 2);   // cover, keeping the rider in view
   world.scale.set(s, s, 1); world.position.x = THREE.MathUtils.clamp((.5 - CFG.focusX) * W * s, -slack, slack);
@@ -429,7 +501,7 @@ function draw(time, px = pointer.x, py = pointer.y) {
   shared.uPhase.value = a;
   const q = act.shake * .012, w = shared.uTime.value * 34;
   shared.uCam.value.set(px * CFG.camX + CFG.driftX * Math.sin(a) + q * Math.sin(w), py * CFG.camY + CFG.driftY * Math.sin(a * 2) + q * Math.cos(w * 1.3));
-  renderer.render(scene, camera);
+  post.render();
 }
 function frame(now) {
   raf = requestAnimationFrame(frame);
@@ -451,7 +523,7 @@ function dispose() {
     o.geometry?.dispose();
     if (o.material) { for (const u of Object.values(o.material.uniforms)) if (u.value?.isTexture) u.value.dispose(); o.material.dispose(); }
   });
-  moon?.dispose(); renderer.dispose();
+  moon?.dispose(); post.dispose(); renderer.dispose();
 }
 
 function record() {
@@ -471,10 +543,11 @@ try {
   const [skyMap, far, hero, fg, depthHero, depthFg, mask, lights] = await Promise.all([
     texture('sky.png'), texture('far_kufa.png'), texture('hero_rider.png'), texture('fg_rocks.png'),
     texture('depth_hero.png', true), texture('depth_fg.png', true), texture('mask_cape.png', true), texture('city_lights.png', true)]);
-  layer('sky', 0, [1, 1], 'sky', 'sky', { uMap: skyMap });
-  layer('far', 1, [1, 40], 'far', 'far', { uMap: far, uLights: lights });
-  layer('fg', 2, [96, 54], 'fg', 'fg', { uMap: fg, uDepth: depthFg });
-  poses.idle = { show: 1, mesh: layer('hero', 3, [192, 108], 'hero', 'hero', { uMap: hero, uDepth: depthHero, uMask: mask, uShow: 1, uGlow: new THREE.Vector3() }) };
+  shared.uIdle.value = shared.uRaise.value = shared.uAimed.value = hero;
+  layer('sky', 0, [1, 1], 'sky', 'sky', { uMap: skyMap }).layers.set(1);
+  layer('far', 1, [1, 40], 'far', 'far', { uMap: far, uLights: lights }).layers.set(1);
+  layer('fg', 2, [96, 54], 'fg', 'fg', { uMap: fg, uDepth: depthFg }).layers.set(1); layer('mist', 3.6, [1, 1], 'flat', 'mist', {});
+  poses.idle = { show: 1, mesh: layer('hero', 3, [192, 108], 'hero', 'hero', { uMap: hero, uDepth: depthHero, uMask: mask, uShow: 1 }) };
   dust(); sand(); moon = bakeMoon();
 
   resize();
